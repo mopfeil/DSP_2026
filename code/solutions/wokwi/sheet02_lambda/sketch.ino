@@ -9,56 +9,134 @@
  *
  * Two-point controller with integrator (+ optional P jump), period 10 ms.
  * CSV output every 10 ms: t_ms,u_o2,lambda,q,period_ms
+ *
+ * ---------------------------------------------------------------------
+ * How the program is organised
+ * ---------------------------------------------------------------------
+ * The custom chip "lambda-probe" plays engine + exhaust + sensor: it reads
+ * the fuel command q from the PWM duty cycle on INJ, adds the unmetered
+ * air (slider "air"), delays everything by the transport delay (slider
+ * "delay") and two first-order lags (wall film, sensor), and outputs the
+ * switching sensor voltage on O2. This sketch is the ECU: it only sees
+ * the 1-bit information "rich / lean" and must find q* = 1 + a by itself.
+ *
+ *   setup()  start serial output, PWM at q = 1, start the 10 ms clock
+ *   loop()   wait for the next 10 ms tick -> read sensor -> controller
+ *            (see below) -> write PWM -> print one CSV line
+ *
+ * ---------------------------------------------------------------------
+ * Solution map -- all controller code is in ONE place in loop(),
+ * between "bool rich = ..." and "rich_old = rich;"
+ * ---------------------------------------------------------------------
+ *  (b)+(d) switch detection "rich != rich_old": P jump and period
+ *          measurement (must come before rich_old is overwritten)
+ *  (a)     integrator step +-RATE * Ts and the limits 0.5 .. 1.5
+ *  (c)     no code: move the "air" slider; the mean of q follows q*.
+ *  For (b) and (d) change only the constants at the top / the slider
+ *  "delay" of the chip.
  */
+
+/* ---- tuning constants ----------------------------------------------------
+   All parameters of the experiment live here, so that tasks (b)-(d) are
+   changed in one spot. "const" instead of #define: typed, and visible in
+   the debugger.                                                            */
 const unsigned long TS_US = 10000;     /* controller period 10 ms           */
 const float U_THR  = 0.45f;            /* rich/lean threshold in V          */
+                                       /* (middle of 0.1 V lean / 0.9 V rich) */
 const float RATE   = 0.2f;             /* integrator slope, q per second    */
+                                       /* (task (d): try 0.1)               */
 const float PJUMP  = 0.0f;             /* jump at each sensor switch        */
-const int   INJ_PIN = 9;
+                                       /* (0 = pure I controller; (d): 0.03) */
+const int   INJ_PIN = 9;               /* pin 9 = Timer1 PWM output OC1A    */
 
-unsigned long t_next, t_switch = 0;
+/* ---- controller state (global: must survive from one loop() to the next) */
+unsigned long t_next,                  /* time of the next 10 ms tick in us */
+              t_switch = 0;            /* millis() of the last lean->rich   */
+                                       /* switch, 0 = none seen yet (b)     */
 float q = 1.0f;                        /* fuel quantity, 1 = 50 % duty      */
-bool  rich_old = false;
-unsigned int period_ms = 0;
+                                       /* (start at the stoichiometric      */
+                                       /*  guess, i.e. q* if a = 0)         */
+bool  rich_old = false;                /* sensor state of the previous tick */
+                                       /* -> switch detection for (b), (d)  */
+unsigned int period_ms = 0;            /* last measured period (b), 0 = none */
 
+/* ---- setup(): runs once after reset ---------------------------------------
+   Opens the serial port, starts the PWM with q = 1 and prints the CSV
+   header (so the Serial Monitor output can be pasted into a spreadsheet
+   directly). t_next is initialised last, so the first tick comes right
+   away and the period is not disturbed by the time setup() needed.      */
 void setup()
 {
-    Serial.begin(115200);
-    pinMode(INJ_PIN, OUTPUT);
-    analogWrite(INJ_PIN, 128);
-    Serial.println("t_ms,u_o2,lambda,q,period_ms");
-    t_next = micros();
+    Serial.begin(115200);              /* 115200 baud = ~11.5 chars per ms  */
+    pinMode(INJ_PIN, OUTPUT);          /* PWM pin as output                 */
+    analogWrite(INJ_PIN, 128);         /* 128/255 = 50 % duty = q = 1       */
+    Serial.println("t_ms,u_o2,lambda,q,period_ms");   /* CSV header line   */
+    t_next = micros();                 /* reference time of the first tick  */
 }
 
+/* ---- loop(): one controller period per call --------------------------------
+   Arduino calls loop() over and over. Every call waits for the next 10 ms
+   tick, so the controller runs at a fixed sample rate -- the basis of
+   every discrete-time controller (the integrator step RATE * Ts assumes
+   a constant Ts!).                                                       */
 void loop()
 {
+    /* Deadline loop: busy-wait until micros() reaches t_next. The cast to
+       (long) of the DIFFERENCE makes the comparison correct even when
+       micros() wraps around (every ~71 minutes); "micros() < t_next"
+       would fail at the wrap.                                            */
     while ((long)(micros() - t_next) < 0) { }
+    /* Next deadline = old deadline + Ts (not micros() + Ts): the tick
+       times stay on an exact 10 ms grid, delays do not accumulate.       */
     t_next += TS_US;
 
+    /* Read both analog inputs. Uno ADC: 10 bit (0..1023) over 0..5 V, so
+       volts = counts * 5/1023. The sensor voltage u is what a real ECU
+       sees; lam is ground truth from the chip (LAM pin = lambda/2, hence
+       the factor 2) and is used ONLY for printing, never for control.    */
     float u   = analogRead(A0) * (5.0f / 1023.0f);       /* sensor voltage */
     float lam = 2.0f * analogRead(A1) * (5.0f / 1023.0f); /* ground truth   */
 
     /* ---- two-point controller with integrator ---------------------- */
+    /* The whole information of the switching sensor: one bit.
+       u > 0.45 V -> rich (lambda < 1, too much fuel)                     */
     bool rich = u > U_THR;
+    /* (b), (d): a switching of the sensor (state differs from the last
+       tick). Handled first, before "rich_old = rich" below overwrites the
+       previous state.                                                    */
     if (rich != rich_old) {
         q += rich ? -PJUMP : PJUMP;                       /* P jump */
+                       /* (d): lean -> rich: -PJUMP, rich -> lean: +PJUMP;
+                          no effect with the default PJUMP = 0            */
         if (rich) {                                       /* lean -> rich */
+            /* (b) only switches of the same direction are one full
+               period apart; t_switch == 0: first switch, no period yet  */
             unsigned long now = millis();
             if (t_switch) period_ms = now - t_switch;
             t_switch = now;
         }
     }
+    /* (a) integrator: slope -RATE while rich, +RATE while lean; one tick
+       changes q by RATE * Ts, Ts in seconds. q keeps moving towards q*
+       as long as the sensor reports the same state (integral action).   */
     q += (rich ? -RATE : RATE) * (TS_US * 1e-6f);         /* I ramp */
+    /* limits: duty 25..75 %, and q cannot run away if the sensor is
+       dead (anti-windup)                                                 */
     if (q < 0.5f) q = 0.5f;
     if (q > 1.5f) q = 1.5f;
-    rich_old = rich;
+    rich_old = rich;                   /* remember the state for the next tick */
 
-    /* duty = q / 2, 8-bit PWM */
+    /* Output to the "injector": duty = q / 2, 8-bit PWM (0..255).
+       127.5 * q maps q = 1 to 50 % duty, + 0.5 rounds to the nearest
+       integer instead of truncating.                                     */
     analogWrite(INJ_PIN, (int)(127.5f * q + 0.5f));
 
-    Serial.print(millis());   Serial.print(',');
-    Serial.print(u, 3);       Serial.print(',');
-    Serial.print(lam, 3);     Serial.print(',');
-    Serial.print(q, 4);       Serial.print(',');
-    Serial.println(period_ms);
+    /* One CSV line per tick: ~30 characters = ~2.6 ms of UART time, fits
+       into the 10 ms period (otherwise Serial.print would block and
+       destroy the timing). Columns as in the header in setup().          */
+    Serial.print(millis());   Serial.print(',');     /* time in ms         */
+    Serial.print(u, 3);       Serial.print(',');     /* sensor voltage, V  */
+    Serial.print(lam, 3);     Serial.print(',');     /* true lambda        */
+    Serial.print(q, 4);       Serial.print(',');     /* fuel command       */
+    Serial.println(period_ms);                       /* last period, ms (b) */
 }

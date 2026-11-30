@@ -129,7 +129,7 @@ Reference: \codefile{solutions/wokwi/sheet03\_smoothers/sketch.ino}. All numbers
 below are the output of this program.
 
 a) The product is formed only where $h[n-k]$ exists, $0\le n-k<n_h$:
-\inputcode[firstline=216,lastline=220]{solutions/wokwi/sheet03_smoothers/sketch.ino}
+\inputcode[firstline=311,lastline=315]{solutions/wokwi/sheet03_smoothers/sketch.ino}
 Output:
 \begin{lstlisting}[style=shell,numbers=none]
 (a) table of products x[k] h[n-k]
@@ -157,7 +157,7 @@ the DC gains. The check is cheap but weak -- it catches a missing or doubled
 term, not a term in the wrong column.
 
 b) Streaming implementations:
-\inputcode[firstline=45,lastline=62]{solutions/wokwi/sheet03_smoothers/sketch.ino}
+\inputcode[firstline=88,lastline=114]{solutions/wokwi/sheet03_smoothers/sketch.ino}
 Iteration output (excerpt) and evaluation:
 \begin{lstlisting}[style=shell,numbers=none]
      n    h_MA     s_MA     h_EMA    s_EMA
@@ -186,7 +186,7 @@ response is the geometric sum $s[n]=(1-a)\sum_{k=0}^{n}a^k=1-a^{n+1}$: it
 approaches 1 exponentially and never reaches it. The deviation of
 $2.2\cdot10^{-16}$ (one unit of the last place of a double near 1) confirms
 the formulas:
-\inputcode[firstline=65,lastline=68]{solutions/wokwi/sheet03_smoothers/sketch.ino}
+\inputcode[firstline=123,lastline=126]{solutions/wokwi/sheet03_smoothers/sketch.ino}
 \emph{50/90\,\% points.} MA$_{16}$: $s[7]=8/16=0.5$ exactly, $s[14]=15/16=0.94$
 (while $s[13]=14/16=0.875<0.9$). EMA: $a^{n+1}\le0.5\Leftrightarrow
 n+1\ge\ln0.5/\ln a=5.55$, i.e.\ $n=5$ ($s=0.528$); $a^{n+1}\le0.1
@@ -197,7 +197,7 @@ straight line of the MA crossing the concave exponential of the EMA.
 
 c) Characteristics from the computed impulse responses
 (length $L=1000$; the EMA tail beyond, $a^{1000}$, is negligible):
-\inputcode[firstline=103,lastline=116]{solutions/wokwi/sheet03_smoothers/sketch.ino}
+\inputcode[firstline=169,lastline=188]{solutions/wokwi/sheet03_smoothers/sketch.ino}
 \begin{lstlisting}[style=shell,numbers=none]
     filter      sum h   noise gain  meas.(noise)  D=sum n h  sum(1-s)  ramp lag
     MA16       1.0000    0.06250     0.06371        7.500     7.500     7.500
@@ -239,7 +239,7 @@ ramp lag.} They differ in the shape of the step response (b) and in how they
 suppress periodic disturbances (d).
 
 d) The frequency response is the DTFT of the impulse response:
-\inputcode[firstline=164,lastline=174]{solutions/wokwi/sheet03_smoothers/sketch.ino}
+\inputcode[firstline=244,lastline=256]{solutions/wokwi/sheet03_smoothers/sketch.ino}
 \begin{lstlisting}[style=shell,numbers=none]
   MA16       y[n]/x[n] = 0.0000-0.5946j 0.0000-0.5946j ... (5 x the same)
   MA30       y[n]/x[n] = 0.0000+0.0000j 0.0000+0.0000j ...
@@ -311,7 +311,7 @@ Program: project \texttt{sheet03\_conv} (ESP32 without circuit, see Setup).
 \begin{solution}
 a) Key part of \codefile{solutions/wokwi/sheet03\_conv/sketch.ino} -- the summation
 limits make sure that both $x[k]$ and $h[n-k]$ exist:
-\inputcode[firstline=24,lastline=35]{solutions/wokwi/sheet03_conv/sketch.ino}
+\inputcode[firstline=48,lastline=62]{solutions/wokwi/sheet03_conv/sketch.ino}
 Instead of testing every product as in the table of Exercise~3.1\,a), the
 limits are computed once per output sample: $h[n-k]$ exists for
 $k\ge n-n_h+1$, $x[k]$ for $k\le n_x-1$, and both need $0\le k\le n$.
@@ -406,8 +406,8 @@ in the \emph{tooth domain} (one sample per tooth). Three ways to treat the gap
 
 \begin{solution}
 a) Key parts of \codefile{solutions/wokwi/sheet03\_rpmoffline/sketch.ino}:
-\inputcode[firstline=85,lastline=88]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
-\inputcode[firstline=99,lastline=122]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
+\inputcode[firstline=129,lastline=135]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
+\inputcode[firstline=146,lastline=174]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
 The speed in rpm is simply $1/T$ with $T$ in seconds ($60$ teeth per
 revolution, 60 seconds per minute). The gap spans $18^\circ$, so its period is
 three normal periods: factor 3 for the speed, and in mode 2 three samples so
@@ -460,11 +460,11 @@ so 7.93 samples are \SI{2.25}{ms}.
 
 b) Sketch (\codefile{solutions/wokwi/sheet03\_rpmfilter/sketch.ino}), filter
 and gap handling:
-\inputcode[firstline=78,lastline=84]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
-\inputcode[firstline=160,lastline=169]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
+\inputcode[firstline=128,lastline=134]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
+\inputcode[firstline=226,lastline=239]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
 Evaluation of a capture (baseline = mean of the 32 pre-trigger samples, final
 value = mean of the last 36):
-\inputcode[firstline=113,lastline=126]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
+\inputcode[firstline=172,lastline=185]{solutions/wokwi/sheet03_rpmfilter/sketch.ino}
 Expected output (reference sketch run on the PC with simulated crank edges;
 step 3000$\to$5000\,rpm at an arbitrary crank angle, \texttt{GAP\_MODE 2}):
 \begin{lstlisting}[style=shell,numbers=none]
@@ -529,7 +529,7 @@ time-variant measurement produces artefacts that no filter design can remove;
 the correction must restore a uniform (angle-equidistant) sequence first.
 
 d) New parts of the offline program:
-\inputcode[firstline=137,lastline=168]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
+\inputcode[firstline=190,lastline=232]{solutions/wokwi/sheet03_rpmoffline/sketch.ino}
 Output:
 \begin{lstlisting}[style=shell,numbers=none]
 (e) design: 5000 rpm/s through 1000 rpm, error at 925..1075 rpm, gap x3
