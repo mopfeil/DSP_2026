@@ -1,0 +1,16 @@
+<section id="jitter" data-transition="fade">
+<div class="head"><p class="eyebrow">Sampling jitter</p><h2>A wrong instant turns the slope of the signal into an amplitude error</h2></div>
+<div class="cols">
+<div class="col">
+<p class="formula">t<sub>n</sub> = nT<sub>s</sub> + δ<sub>n</sub>, &#160;std(δ<sub>n</sub>) = σ<sub>j</sub></p>
+<p class="formula">e<sub>n</sub> ≈ ẋ(nT<sub>s</sub>) · δ<sub>n</sub></p>
+<p class="formula big">SNR<sub>j</sub> = −20 log<sub>10</sub>(2π f σ<sub>j</sub>)</p>
+</div>
+<div class="col">
+<div class="card"><p class="tag">Grows with frequency</p><p class="small">−20 dB per decade of f and per decade of σ<sub>j</sub>. Independent of the number of bits.</p></div>
+<div class="card"><p class="tag">Sources</p><p class="small">Polling micros() (4 µs steps on the Uno), other interrupts delaying the ISR, clock jitter.</p></div>
+<p class="small">ENOB = (SNR − 1.76) / 6.02: the bits of an ideal ADC with the same SNR.</p>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>The derivation is 4.1e: for x = A sin ωt the slope has rms A ω/√2, so the error power is A²ω²σj²/2 and the signal power A²/2. Ask: which jitter keeps a 12-bit ADC intact at 6.5 kHz? (About 5 ns – only hardware triggering achieves that.)</aside>
+</section>

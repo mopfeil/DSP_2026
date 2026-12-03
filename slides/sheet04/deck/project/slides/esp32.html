@@ -1,0 +1,22 @@
+<section id="esp32" data-transition="fade">
+<div class="head"><p class="eyebrow">ESP32 · two SAR ADCs</p><h2>12 bit, but with attenuation, a nonlinear curve and Wi-Fi caveats</h2></div>
+<div class="cols">
+<div class="col">
+<table>
+<tr><th style="width:40%">Property</th><th>Value</th></tr>
+<tr><td>Resolution</td><td>12 bit, codes 0 … 4095</td></tr>
+<tr><td>Converters</td><td>ADC1: 8 ch (GPIO 32 – 39) · ADC2: 10 ch</td></tr>
+<tr><td>Input range</td><td>set by attenuation 0 / 2.5 / 6 / 11 dB; Arduino default 11 dB ≈ 0 … 3.1 V</td></tr>
+<tr><td>Accuracy</td><td>reference 1.0 – 1.2 V per chip, curve bends near the ends</td></tr>
+<tr><td>Speed</td><td>analogRead() tens of µs; continuous DMA mode for fixed high rates</td></tr>
+</table>
+</div>
+<div class="col" style="flex:0.6">
+<div class="card"><p class="tag">Practice</p>
+<p class="small">Use ADC1 – ADC2 is blocked while Wi-Fi runs.</p>
+<p class="small">analogReadMilliVolts() applies the factory calibration.</p>
+<p class="small">Wokwi models an ideal linear 0 … 3.3 V ADC – Sheet 4 uses that idealisation.</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Real ESP32 ADCs are known for poor linearity and noise: about 9 – 10 effective bits in practice, despite 12 nominal bits. Mention the input-only pins GPIO 34 – 39 (good for analog inputs, pin names esp:D34 in the Wokwi diagram). The sheet uses 3.3 V / 4096 for the LSB (4.1b: 0.806 mV) – that is the idealised Wokwi converter.</aside>
+</section>

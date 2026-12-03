@@ -1,0 +1,14 @@
+<section id="procgain" data-transition="fade">
+<div class="head"><p class="eyebrow">Processing gain</p><h2>White noise spreads over 0 … f<sub>s</sub>/2 – a narrow filter keeps only a slice</h2></div>
+<div class="cols" style="align-items:center">
+<div class="col">
+<p class="formula big">ΔSNR = 10 log<sub>10</sub>( f<sub>s</sub> / 2B )</p>
+<p>Oversampling plus filtering trades sample rate for resolution: each doubling of f<sub>s</sub> gives 3 dB, i.e. half a bit.</p>
+</div>
+<div class="col" style="flex:0.7">
+<div class="card"><p class="tag">Knock detector, Ex. 4.1 d</p>
+<p class="small">The detector only looks at a band B around the knock frequency. How many bits does that save at f<sub>s</sub> = 50 kHz, B = 1 kHz?</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Assumption: the quantisation noise is white, so its power density is flat over 0 … fs/2. A band-pass of width B keeps the fraction 2B/fs. This is also the principle behind sigma-delta converters (noise shaping pushes the noise further out of band). Answer for 4.1d is in the solution: 14 dB, about 2.3 bits.</aside>
+</section>

@@ -1,0 +1,15 @@
+<section id="measure" data-transition="fade">
+<div class="head"><p class="eyebrow">Programming concept 6</p><h2>Measure an imperfection by comparing with the ideal</h2></div>
+<div class="cols">
+<div class="col">
+<div class="step"><p class="badge">x</p><p class="small">Ideal samples: the sine at the exact instants, unrounded – the reference.</p></div>
+<div class="step"><p class="badge">y</p><p class="small">The same samples after the imperfection: quantiser (4.3 a, b), jittered instant (c), or both (d).</p></div>
+<div class="step"><p class="badge">e</p><p class="small">Error y − x; the SNR is the power ratio.</p></div>
+</div>
+<div class="col">
+<p class="formula">SNR = 10 log<sub>10</sub> ( Σ x<sup>2</sup> / Σ (y − x)<sup>2</sup> )</p>
+<p class="small">Mid-tread quantiser: 0 is an output level, codes −2<sup>N−1</sup> … 2<sup>N−1</sup>−1, clipping at the ends, the value returned in the same units as x.</p>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>This 'reference minus distorted' pattern is general: it works for any impairment the simulation can switch on and off. The program prints the measured SNR next to the formula, so the students immediately see where the model holds. Do not show the quantiser code – it is the TODO of 4.3a.</aside>
+</section>

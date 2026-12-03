@@ -1,0 +1,17 @@
+<section id="qnoise" data-transition="fade">
+<div class="head"><p class="eyebrow">Quantisation noise</p><h2>If the signal is busy, the rounding error behaves like white noise</h2></div>
+<div class="cols">
+<div class="col">
+<p class="formula">e = x<sub>q</sub> − x ~ U[−Δ/2, Δ/2) &#160;⇒&#160; σ<sub>e</sub><sup>2</sup> = Δ<sup>2</sup>/12</p>
+<p class="formula big">SNR ≈ 6.02 N + 1.76 dB</p>
+<p class="small">for a full-scale sine; every factor 10 below full scale costs 20 dB.</p>
+</div>
+<div class="col">
+<div class="card"><p class="tag">When the model holds</p>
+<p class="small">The signal crosses many levels between samples and is not locked to f<sub>s</sub>.</p></div>
+<div class="card"><p class="tag">When it fails</p>
+<p class="small">Constant or slow input, very few bits, f<sub>0</sub>/f<sub>s</sub> a simple fraction: the error becomes deterministic distortion.</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>The derivation of the 6.02 N + 1.76 rule is Exercise 4.1a – do it on the board or leave it to the students. The failure cases are tested: 4.2d (pot at a constant voltage – same code every time), 4.3a (N = 4, 5: formula off by about 1 dB). That is why 4.3 uses f0 = 1234.5 Hz, not commensurate with fs = 50 kHz.</aside>
+</section>

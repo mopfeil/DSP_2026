@@ -1,0 +1,14 @@
+<section id="analyzer" data-transition="fade">
+<div class="head"><p class="eyebrow">Programming concept 4</p><h2>Debug pins: an oscilloscope for your code</h2></div>
+<div class="figure" style="width:1100px;height:370px">
+<div style="position:absolute;left:0;top:20px"><svg aria-label="Logic analyzer traces: D0 toggles at every sample, D1 is high while the interrupt service routine runs" width="1100" height="330" viewBox="0 0 1100 330" xmlns="http://www.w3.org/2000/svg"><path d="M40.0 40 L244.0 40 L244.0 100 L448.0 100 L448.0 40 L652.0 40 L652.0 100 L856.0 100 L856.0 40 L1060.0 40 L1060.0 100 L1060.0 100" fill="none" stroke="#D9701A" stroke-width="5"/><path d="M40.0 260.0 L40.0 200.0 L152.2 200.0 L152.2 260.0 L244.0 260.0 L244.0 260.0 L244.0 200.0 L356.2 200.0 L356.2 260.0 L448.0 260.0 L448.0 260.0 L448.0 200.0 L560.2 200.0 L560.2 260.0 L652.0 260.0 L652.0 260.0 L652.0 200.0 L764.2 200.0 L764.2 260.0 L856.0 260.0 L856.0 260.0 L856.0 200.0 L968.2 200.0 L968.2 260.0 L1060.0 260.0" fill="none" stroke="#1E7A6F" stroke-width="5"/><line x1="40.0" y1="300" x2="244.0" y2="300" stroke="#1B2A41" stroke-width="3"/><line x1="40.0" y1="290" x2="40.0" y2="310" stroke="#1B2A41" stroke-width="3"/><line x1="244.0" y1="290" x2="244.0" y2="310" stroke="#1B2A41" stroke-width="3"/></svg></div>
+<p class="lbl o" style="left:50px;top:136px;width:600px;">D0 · pin 8 toggles per sample</p>
+<p class="lbl t" style="left:340px;top:290px;width:600px;">D1 · pin 9 high during the ISR</p>
+</div>
+<div class="cols">
+<p class="code" style="flex:1">PORTB |= _BV(PB1); &#160;<span class="c">// pin 9 HIGH</span><br>PINB = _BV(PB0); &#160;&#160;&#160;<span class="c">// toggle pin 8</span><br><span class="c">// … sample …</span><br>PORTB &amp;= ~_BV(PB1); <span class="c">// pin 9 LOW</span></p>
+<p class="small" style="flex:1">Direct port access: 2 CPU cycles instead of ~4 µs for digitalWrite(), so the probe does not distort the measurement. Wokwi saves the traces as wokwi.vcd.</p>
+</div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Wokwi writes a VCD file (wokwi.vcd) that opens in PulseView or GTKWave. D0 period = 2 × sampling period, D1 pulse width = ISR duration. Writing a 1 into PINx toggles the pin – an AVR peculiarity. The order inside the ISR matters: pin 9 HIGH as the first, LOW as the last statement, so the pulse covers everything.</aside>
+</section>

@@ -1,0 +1,14 @@
+<section id="record" data-transition="fade">
+<div class="head"><p class="eyebrow">Programming concept 1</p><h2>Record first, print afterwards</h2></div>
+<div class="cols">
+<div class="col">
+<p>5000 samples/s × ~11 characters per CSV line ≈ 55&#160;000 characters/s.</p>
+<p>The UART at 115&#160;200 baud carries 11&#160;520 characters/s.</p>
+<p class="small">So 4.2 records a block of 400 samples into RAM (800 bytes of the Uno’s 2 KB), stops the timer, and prints at leisure.</p>
+</div>
+<div class="col">
+<p class="code"><span class="c">// loop(): one block per call</span><br>nbuf = 0; done = false;<br>timer1_start(); &#160;&#160;&#160;<span class="c">// ISR fills buf[]</span><br><span class="k">while</span> (!done) { } &#160;<span class="c">// CPU just waits</span><br><span class="c">// timer stopped: print 400 lines</span><br><span class="k">for</span> (i = 0; i &lt; NBUF; i++) …</p>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>A classic pattern for fast signals on small microcontrollers: the real-time part (sampling) must never wait for the slow part (communication). 10 bits per character at 115200 baud (start + 8 data + stop). The TDC flag is packed into bit 15 of each sample because a 10-bit code leaves 6 bits free – no second array needed.</aside>
+</section>

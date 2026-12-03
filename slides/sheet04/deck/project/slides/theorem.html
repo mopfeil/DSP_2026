@@ -1,0 +1,17 @@
+<section id="theorem" data-transition="fade">
+<div class="head"><p class="eyebrow">Sampling theorem</p><h2>A band-limited signal is fully described by its samples if f<sub>s</sub> &gt; 2 f<sub>max</sub></h2></div>
+<div class="cols">
+<div class="col">
+<p class="formula big">f<sub>s</sub> &gt; 2 f<sub>max</sub></p><p class="formula">⇔ &#160;f<sub>max</sub> &lt; f<sub>N</sub> = f<sub>s</sub>/2</p>
+<p>The Nyquist frequency f<sub>N</sub> is the highest frequency the sampled sequence can represent unambiguously.</p>
+<p class="small">Reconstruction: an ideal low-pass with cut-off f<sub>N</sub> (sinc interpolation) recovers x(t) exactly from x[n].</p>
+</div>
+<div class="col">
+<div class="card"><p class="tag">Engine examples</p>
+<p class="small">Knock sensor: resonances at 6.5 kHz and 10.5 kHz → ECUs sample at 20 – 50 kHz.</p>
+<p class="small">Lambda probe: changes within tens of ms → 100 Hz is plenty.</p>
+<p class="small">Crank speed: one value per tooth → the sampling is set by the engine, not by a clock.</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>The condition is strict inequality: a sine at exactly fs/2 can be sampled at its zero crossings and vanish. In practice you need a margin because real anti-aliasing filters are not brick walls (next slides). The engine examples show that the 'right' fs depends entirely on the signal; the last one foreshadows Exercise 4.4, where the samples are tied to crank angle instead of time.</aside>
+</section>

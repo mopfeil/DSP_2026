@@ -1,0 +1,10 @@
+<section id="angledomain" data-transition="fade">
+<div class="head"><p class="eyebrow">Which domain makes the signal stationary?</p><h2>Crank-synchronous events live in angle, resonances live in time</h2></div>
+<div class="cols">
+<div class="card"><p class="tag">Angle-based</p><h3>Fixed Δθ per sample</h3><p class="small">Ion current, cylinder pressure, tooth time, misfire: the shape repeats every 720°, at any speed.</p></div>
+<div class="card"><p class="tag">Time-based</p><h3>Fixed T<sub>s</sub> per sample</h3><p class="small">Knock resonances, valve impacts: fixed frequency and decay time, independent of speed.</p></div>
+</div>
+<p class="lead">Sampling in angle means f<sub>s,eq</sub> = ω / Δθ changes with speed. What does that do to the sampling theorem for a 10.5 kHz knock mode at idle and at 6000 rpm? (Ex. 4.4 e)</p>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>The question at the bottom ties the whole sheet together: the sampling theorem applies to the equivalent time-domain rate, which in angle sampling scales with engine speed. Let the students work out the numbers in 4.4e. The common ECU solution: sample knock in time, evaluate it in an angle window.</aside>
+</section>

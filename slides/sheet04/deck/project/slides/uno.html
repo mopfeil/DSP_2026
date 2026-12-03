@@ -1,0 +1,23 @@
+<section id="uno" data-transition="fade">
+<div class="head"><p class="eyebrow">Arduino Uno · ATmega328P</p><h2>One 10-bit ADC, multiplexed over A0 … A5</h2></div>
+<div class="cols">
+<div class="col">
+<table>
+<tr><th style="width:44%">Property</th><th>Value</th></tr>
+<tr><td>Resolution</td><td>10 bit, codes 0 … 1023</td></tr>
+<tr><td>Reference</td><td>AVcc = 5 V (default), 1.1 V internal, AREF</td></tr>
+<tr><td>ADC clock</td><td>16 MHz / 128 = 125 kHz (50 – 200 kHz for 10 bit)</td></tr>
+<tr><td>Conversion</td><td>13 ADC clocks ≈ 104 µs (first: 25)</td></tr>
+<tr><td>analogRead()</td><td>≈ 112 µs incl. overhead → &lt; 9 kHz</td></tr>
+<tr><td>Channels</td><td>6 inputs, one converter</td></tr>
+</table>
+</div>
+<div class="col" style="flex:0.6">
+<div class="card"><p class="tag">Consequences</p>
+<p class="small">Two channels cannot be sampled at the same instant.</p>
+<p class="small">At 5 kHz one conversion takes half of every sampling period.</p>
+<p class="small">Wokwi simulates the AVR cycle by cycle: timings are realistic.</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>LSB for 4.1b: 5 V/1024 = 4.88 mV (do not show before the exercise is due). The 13-cycle conversion at 125 kHz is 104 µs – that is exactly the pulse width the students will measure on D1 in 4.2b, plus ISR overhead. A faster ADC clock (prescaler 16 or 32) works with reduced accuracy; Sheet 5 uses that. In 4.2 the pot (A0) is read only between blocks because there is only one converter.</aside>
+</section>

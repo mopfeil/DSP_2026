@@ -170,7 +170,7 @@ a) Timer clock $f_\mathrm{T}=\SI{16}{MHz}/8=\SI{2}{MHz}$; the period is
 $(\texttt{OCR1A}+1)/f_\mathrm{T}$, so $\texttt{OCR1A}=2\cdot10^6/5000-1=399$.
 The 16-bit register allows at most $65536/f_\mathrm{T}=\SI{32.8}{ms}$, i.e.\
 $f_{s,\min}=\SI{30.5}{Hz}$ (prescaler 64/256/1024 for slower rates).
-\inputcode[firstline=66,lastline=106]{solutions/wokwi/sheet04_adc/sketch.ino}
+\inputcode[firstline=139,lastline=261]{solutions/wokwi/sheet04_adc/sketch.ino}
 
 b) D0 changes level every \SI{200}{\micro s} (square wave with period
 \SI{400}{\micro s}). The D1 pulses last about \SI{110}{\micro s}: the
@@ -240,7 +240,7 @@ $[-1,1)$.
 \end{exercise}
 
 \begin{solution}
-\inputcode[firstline=76,lastline=100]{solutions/wokwi/sheet04_quant/sketch.ino}
+\inputcode[firstline=145,lastline=190]{solutions/wokwi/sheet04_quant/sketch.ino}
 Jittered sample: \lstinline|y[n] = A*sin(2*M_PI*f*(t + sj*grand()) + 0.3);|
 
 a/b) Program output (SNR in dB, $10^4$ samples):
@@ -336,8 +336,8 @@ latched at every edge.
 
 \begin{solution}
 a/b) Key part of the solution:
-\inputcode[firstline=91,lastline=99]{solutions/wokwi/sheet04_angle/sketch.ino}
-\inputcode[firstline=241,lastline=283]{solutions/wokwi/sheet04_angle/sketch.ino}
+\inputcode[firstline=141,lastline=149]{solutions/wokwi/sheet04_angle/sketch.ino}
+\inputcode[firstline=367,lastline=434]{solutions/wokwi/sheet04_angle/sketch.ino}
 Output: 1449 crank edges, first reference edge \#57 at $t=\SI{37.23}{ms}$
 (angle \SI{360}{\degree}, cam LOW), 17245 grid points. Angle error of the grid:
 max \SI{0.054}{\degree}, rms \SI{0.023}{\degree}. The error is caused by the

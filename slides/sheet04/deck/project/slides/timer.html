@@ -1,0 +1,17 @@
+<section id="timer" data-transition="fade">
+<div class="head"><p class="eyebrow">Programming concept 2</p><h2>Timer1 in CTC mode is the sampling clock</h2></div>
+<div class="cols" style="align-items:flex-start">
+<div class="figure" style="width:1100px;height:420px">
+<div style="position:absolute;left:0;top:10px"><svg aria-label="Timer1 counter in CTC mode: a sawtooth that counts up to OCR1A, resets to zero and fires the compare-match interrupt at every reset" width="1100" height="380" viewBox="0 0 1100 380" xmlns="http://www.w3.org/2000/svg"><line x1="40" y1="300" x2="1060" y2="300" stroke="#1B2A41" stroke-width="3"/><line x1="40" y1="50" x2="1060" y2="50" stroke="#D9701A" stroke-width="3" stroke-dasharray="10 8"/><line x1="295.0" y1="310" x2="295.0" y2="360" stroke="#1E7A6F" stroke-width="6"/><path d="M283.0 330 L295.0 310 L307.0 330" fill="none" stroke="#1E7A6F" stroke-width="5"/><line x1="550.0" y1="310" x2="550.0" y2="360" stroke="#1E7A6F" stroke-width="6"/><path d="M538.0 330 L550.0 310 L562.0 330" fill="none" stroke="#1E7A6F" stroke-width="5"/><line x1="805.0" y1="310" x2="805.0" y2="360" stroke="#1E7A6F" stroke-width="6"/><path d="M793.0 330 L805.0 310 L817.0 330" fill="none" stroke="#1E7A6F" stroke-width="5"/><line x1="1060.0" y1="310" x2="1060.0" y2="360" stroke="#1E7A6F" stroke-width="6"/><path d="M1048.0 330 L1060.0 310 L1072.0 330" fill="none" stroke="#1E7A6F" stroke-width="5"/><path d="M40.0 300.0 L295.0 50.0 L295.0 300.0 L295.0 300.0 L550.0 50.0 L550.0 300.0 L550.0 300.0 L805.0 50.0 L805.0 300.0 L805.0 300.0 L1060.0 50.0 L1060.0 300.0" fill="none" stroke="#1B2A41" stroke-width="4"/></svg></div>
+<p class="lbl o" style="left:960px;top:14px;width:140px;">OCR1A</p>
+<p class="lbl " style="left:50px;top:70px;width:140px;">TCNT1</p>
+<p class="lbl t" style="left:300px;top:370px;width:600px;">compare match → ISR, TCNT1 = 0</p>
+</div>
+<div class="col">
+<p class="formula">f<sub>s</sub> = F<sub>CPU</sub> / ( prescaler · (OCR1A + 1) )</p>
+<p class="small">TCCR1B: WGM12 = CTC, CS11 = prescaler 8 (writing it starts the timer). TIMSK1: OCIE1A enables the interrupt.</p>
+<p class="small">Hardware fixes the instants – the CPU load does not.</p>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>CTC = clear timer on compare match. The counter counts 0 … OCR1A, that is OCR1A+1 ticks per period – the classic off-by-one. Compute OCR1A for 5 kHz together only after 4.2a is due. The 16-bit register limits the slowest rate per prescaler; the students find that limit in 4.2a. Timer1 normally drives PWM on pins 9/10; here it belongs to sampling.</aside>
+</section>

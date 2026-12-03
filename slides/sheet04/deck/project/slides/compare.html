@@ -1,0 +1,15 @@
+<section id="compare" data-transition="fade">
+<div class="head"><p class="eyebrow">Side by side</p><h2>More bits do not automatically mean a better measurement</h2></div>
+<table>
+<tr><th style="width:28%"> </th><th style="width:36%">Arduino Uno</th><th>ESP32</th></tr>
+<tr><td>Bits / codes</td><td>10 / 1024</td><td>12 / 4096</td></tr>
+<tr><td>Full scale (as on the sheet)</td><td>0 … 5 V</td><td>0 … 3.3 V</td></tr>
+<tr><td>1 LSB = V<sub>FS</sub> / 2<sup>N</sup></td><td>Ex. 4.1 b</td><td>Ex. 4.1 b</td></tr>
+<tr><td>Quantisation SNR, full-scale sine</td><td>≈ 62 dB</td><td>≈ 74 dB</td></tr>
+<tr><td>CPU / floating point</td><td>8 bit, 16 MHz, no FPU, 2 KB RAM</td><td>32 bit, 240 MHz, float FPU, ≈ 300 KB RAM</td></tr>
+<tr><td>Used on Sheet 4 for</td><td>4.2 real-time sampling</td><td>4.3, 4.4 as a C computer</td></tr>
+</table>
+<p class="small">Whether the extra bits help depends on what else limits the measurement: sensor noise, jitter, unused input range (4.2 c, 4.3 d).</p>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>The SNR numbers come straight from 6.02 N + 1.76 dB, which is on the next slide. The punchline of 4.2c is that sensor noise of a few mV swamps the quantisation noise of the Uno, so the ESP32 would not help there. The punchline of 4.3d is that jitter can destroy far more bits than the ADC has.</aside>
+</section>

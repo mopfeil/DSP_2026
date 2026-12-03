@@ -1,0 +1,7 @@
+<section id="jitterstat" class="statement" data-transition="fade">
+<p class="eyebrow">The lesson of 4.1 e and 4.3 d</p>
+<h2>For kHz signals, the sampling clock – not the ADC – decides how many bits you really get.</h2>
+<p class="lead">A software loop that polls micros() makes a 10-bit converter perform like a few-bit converter at the knock frequency. Hence: timer interrupts, hardware-triggered conversions.</p>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Let the students compute the exact number themselves in 4.1e (ii) and confirm it with the program in 4.3d. This slide motivates everything that follows in the programming part: why we use a hardware timer and an ISR instead of a loop.</aside>
+</section>

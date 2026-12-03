@@ -1,0 +1,16 @@
+<section id="sar" data-transition="fade">
+<div class="head"><p class="eyebrow">ADC hardware</p><h2>Both boards use a successive-approximation (SAR) converter</h2></div>
+<div class="cols" style="align-items:flex-start">
+<div class="figure" style="width:900px;height:460px">
+<div style="position:absolute;left:0;top:20px"><svg aria-label="Successive approximation: the DAC trial voltage halves its step each clock and converges on the held input voltage" width="900" height="420" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg"><line x1="50" y1="380" x2="870" y2="380" stroke="#1B2A41" stroke-width="3"/><line x1="50" y1="161.3" x2="870" y2="161.3" stroke="#1E7A6F" stroke-width="4" stroke-dasharray="12 8"/><circle cx="101.2" cy="210.0" r="10" fill="#D9701A"/><circle cx="203.8" cy="125.0" r="10" fill="#1B2A41"/><circle cx="306.2" cy="167.5" r="10" fill="#D9701A"/><circle cx="408.8" cy="146.2" r="10" fill="#1B2A41"/><circle cx="511.2" cy="156.9" r="10" fill="#1B2A41"/><circle cx="613.8" cy="162.2" r="10" fill="#D9701A"/><circle cx="716.2" cy="159.5" r="10" fill="#1B2A41"/><circle cx="818.8" cy="160.9" r="10" fill="#1B2A41"/><path d="M50.0 210.0 L152.5 210.0 L152.5 125.0 L255.0 125.0 L255.0 167.5 L357.5 167.5 L357.5 146.2 L460.0 146.2 L460.0 156.9 L562.5 156.9 L562.5 162.2 L665.0 162.2 L665.0 159.5 L767.5 159.5 L767.5 160.9 L870.0 160.9" fill="none" stroke="#D9701A" stroke-width="4"/></svg></div>
+<p class="lbl t" style="left:700px;top:220px;width:200px;">V<sub>in</sub> (held)</p>
+<p class="lbl o" style="left:60px;top:420px;width:600px;">DAC trial value, one bit per clock</p>
+</div>
+<div class="col">
+<div class="step"><p class="badge">1</p><p class="small"><b>Sample &amp; hold:</b> a capacitor is charged to V<sub>in</sub>, then disconnected – the sampling instant.</p></div>
+<div class="step"><p class="badge">2</p><p class="small"><b>Binary search:</b> try MSB, compare, keep or drop; then the next bit. N bits = N comparisons.</p></div>
+<div class="step"><p class="badge">3</p><p class="small"><b>Result:</b> code = ⌊V<sub>in</sub> · 2<sup>N</sup> / V<sub>ref</sub>⌋, LSB Δ = V<sub>ref</sub> / 2<sup>N</sup>.</p></div>
+</div></div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Dots: orange = bit kept (trial below Vin), dark = bit dropped. The hold capacitor is why the conversion time does not blur the sample: the input is frozen during the binary search. Consequences: the sampling instant is the start of the conversion (jitter there matters), the conversion time sets the maximum rate, and a high source impedance cannot charge the capacitor in time (Uno: keep it below 10 kΩ).</aside>
+</section>

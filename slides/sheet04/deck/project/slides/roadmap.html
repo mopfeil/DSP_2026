@@ -1,0 +1,11 @@
+<section id="roadmap" data-transition="fade">
+<div class="head"><p class="eyebrow">Roadmap</p><h2>Four exercises, one question: how good is the number in RAM?</h2></div>
+<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:32px">
+<div class="card in" style="--i:0"><p class="tag">4.1 · paper</p><h3>Quantisation and jitter budget</h3><p class="small">SNR rule, LSB size, bits for the knock sensor, processing gain, jitter limit</p></div>
+<div class="card in" style="--i:1"><p class="tag">4.2 · Wokwi Uno</p><h3>Timer-driven ADC sampling</h3><p class="small">Timer1 CTC at 5 kHz, an ISR that samples, the logic analyzer as a stopwatch</p></div>
+<div class="card in" style="--i:2"><p class="tag">4.3 · Wokwi ESP32</p><h3>Quantisation noise and jitter</h3><p class="small">Measure SNR against 6.02 N + 1.76 dB and against the jitter formula, then ENOB</p></div>
+<div class="card in" style="--i:3"><p class="tag">4.4 · Wokwi ESP32</p><h3>Time vs crank-angle domain</h3><p class="small">Edges of the 60-2 wheel give the angle, two interpolations resample the signal</p></div>
+</div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>4.1 is the theory on paper; 4.2 to 4.4 are the three projects sheet04_adc, sheet04_quant and sheet04_angle in the Wokwi for VS Code workspace. 4.2 is the only one with a circuit (Uno, engine-sim chip, potentiometer, logic analyzer). 4.3 and 4.4 use the ESP32 as a small C computer: the program runs once in setup() and prints to the Serial Monitor.</aside>
+</section>

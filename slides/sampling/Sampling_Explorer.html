@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sampling Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&display=swap">
+<style>
+/* Layout: one long lab notebook — each section = text column + live plot with controls; stacks on phones. */
+:root {
+  --bg: #FBFCFE;
+  --surface: #EEF2F7;
+  --ink: #1B2A41;
+  --muted: #5B6575;
+  --line: #CDD4DF;
+  --ghost: #D3D9E3;
+  --accent: #D9701A;
+  --teal: #23897D;
+  --violet: #7B5EA7;
+  --red: #C1503A;
+  --btn: #1B2A41;
+  --btn-fg: #FFFFFF;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-math: "STIX Two Text", "Cambria Math", "Times New Roman", serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Consolas", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1622; --surface: #172235; --ink: #E4EAF3; --muted: #9AA6B8; --line: #2C3A52;
+    --ghost: #34445E; --accent: #F0913A; --teal: #43C2B1; --violet: #A88FD8; --red: #E57D65;
+    --btn: #E4EAF3; --btn-fg: #0E1622; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1622; --surface: #172235; --ink: #E4EAF3; --muted: #9AA6B8; --line: #2C3A52;
+  --ghost: #34445E; --accent: #F0913A; --teal: #43C2B1; --violet: #A88FD8; --red: #E57D65;
+  --btn: #E4EAF3; --btn-fg: #0E1622; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.45rem, 3vw, 2rem); font-weight: 700; }
+h3 { font-size: 1.05rem; font-weight: 700; }
+p { margin: 0; max-width: 65ch; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--f-body); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--accent); }
+.m { font-family: var(--f-math); font-size: 1.12em; white-space: nowrap; }
+.formula { font-family: var(--f-math); font-size: 1.22rem; color: var(--teal); line-height: 1.5; }
+.formula.big { font-size: 1.45rem; }
+.note { color: var(--muted); font-size: 0.92rem; }
+
+header.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 32px; align-items: center; padding-block: 48px 24px; }
+header.hero .lead { font-size: 1.15rem; color: var(--muted); margin-top: 16px; }
+header.hero canvas { width: 100%; display: block; }
+
+.questions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+.q { background: var(--surface); border-radius: 10px; padding: 16px 18px; text-decoration: none; color: var(--ink); display: grid; gap: 6px; align-content: start; }
+.q:hover, .q:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.q .num { font-family: var(--f-mono); color: var(--accent); font-size: 0.85rem; }
+.q strong { font-weight: 600; }
+.q span.ans { font-family: var(--f-math); color: var(--teal); }
+
+section.sec { padding-block: 56px 8px; border-top: 1px solid var(--line); margin-top: 48px; display: grid; gap: 20px; }
+.sec-head { display: grid; gap: 6px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr); gap: 32px; align-items: start; }
+.col { display: grid; gap: 14px; min-width: 0; }
+.fig { min-width: 0; display: grid; gap: 12px; }
+.fig canvas, .card canvas { width: 100%; display: block; touch-action: pan-y; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.cards.one { grid-template-columns: minmax(0, 1fr); }
+.card { background: var(--surface); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.card h3 { color: var(--accent); }
+.steps { display: grid; gap: 12px; counter-reset: st; }
+.steps > div { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
+.steps > div::before { counter-increment: st; content: counter(st); width: 30px; height: 30px; border-radius: 50%; background: var(--teal); color: var(--bg); display: grid; place-items: center; font-weight: 600; font-size: 0.9rem; }
+.steps b { color: var(--teal); font-weight: 600; font-size: 0.9rem; }
+.result { background: var(--ink); color: var(--bg); border-radius: 10px; padding: 16px 18px; display: grid; gap: 6px; }
+.result .formula { color: var(--bg); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.ctl { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 260px; }
+.ctl label { font-size: 0.9rem; color: var(--muted); white-space: nowrap; }
+.ctl input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
+.ctl output { font-family: var(--f-mono); font-size: 0.9rem; min-width: 7ch; text-align: right; }
+button.b, .seg button { font: 600 0.9rem var(--f-body); border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; background: var(--btn); color: var(--btn-fg); }
+button.b:focus-visible, .seg button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; background: var(--surface); padding: 4px; border-radius: 18px; }
+.seg button { background: transparent; color: var(--ink); padding: 6px 12px; font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--btn); color: var(--btn-fg); }
+.seglabel { font-size: 0.85rem; color: var(--muted); min-width: 4.5em; }
+.readout { background: var(--surface); border-radius: 10px; padding: 12px 16px; font-family: var(--f-mono); font-size: 0.88rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.readout::before { content: "Live values"; display: block; font: 600 0.72rem var(--f-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.three .card { gap: 10px; }
+.sysbox { background: var(--surface); border-radius: 12px; padding: 18px 20px; display: grid; gap: 14px; }
+table.cmp, table.num { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+table.cmp th, table.cmp td, table.num th, table.num td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.cmp th, table.num th { font-weight: 600; }
+table.cmp td:first-child { font-weight: 600; white-space: nowrap; }
+table.num td { font-family: var(--f-mono); font-size: 0.86rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+table.num th { text-align: right; font-size: 0.85rem; white-space: nowrap; }
+table.num tr.hl td { color: var(--accent); font-weight: 500; }
+.tablewrap { overflow-x: auto; }
+dl.sum { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px; margin: 0; }
+dl.sum dt { font-weight: 600; color: var(--accent); }
+dl.sum dd { margin: 0; font-family: var(--f-math); font-size: 1.15rem; }
+footer { margin-top: 56px; color: var(--muted); font-size: 0.88rem; }
+
+@media (max-width: 960px) { .questions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) {
+  header.hero, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .three { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .questions { grid-template-columns: minmax(0, 1fr); }
+  dl.sum { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  dl.sum dd { margin-bottom: 10px; }
+}
+
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.card .seg { margin-top: 4px; }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <div>
+    <div class="eyebrow">DSP · Companion to Sheet 4</div>
+    <h1>Sampling Explorer</h1>
+    <p class="lead">What happens to a frequency when a signal is sampled: analog and digital frequency, tones that fold back below <span class="m">f<sub>s</sub>/2</span>, a two-tone mix with an aliased component, the anti-aliasing filter that prevents it, and what the ADC adds on top (quantisation and jitter). Every plot follows the sliders.</p>
+  </div>
+  <canvas id="cv-hero" aria-label="A fast sine sampled too slowly: the samples lie on a slow sine, the alias"></canvas>
+</header>
+
+<section style="display:grid;gap:12px">
+  <div class="questions">
+    <a class="q" href="#freq"><span class="num">1</span><strong>Analog vs digital frequency</strong><span class="note">Hertz become cycles per sample; above f<sub>s</sub>/2 the tone folds back.</span></a>
+    <a class="q" href="#mix"><span class="num">2</span><strong>Two tones, one alias</strong><span class="note">The high tone lands next to the low one – inseparable after sampling.</span></a>
+    <a class="q" href="#aaf"><span class="num">3</span><strong>Anti-aliasing filter</strong><span class="note">Order, cut-off, broadband noise: what the filter buys and what it costs.</span></a>
+    <a class="q" href="#adc"><span class="num">4</span><strong>Quantisation and jitter</strong><span class="note">6.02 N + 1.76 dB, −20 log(2π f σ<sub>j</sub>) and the effective number of bits.</span></a>
+  </div>
+</section>
+
+<!-- ======================================================== 1 -->
+<section class="sec" id="freq">
+  <div class="sec-head"><div class="eyebrow">1 · One tone</div><h2>Analog frequency, digital frequency</h2></div>
+  <div class="grid2">
+    <div class="col">
+      <p>A cosine of frequency <span class="m">f</span>, sampled every <span class="m">T<sub>s</sub> = 1/f<sub>s</sub></span>, gives the sequence</p>
+      <p class="formula">x[n] = cos(2π f n T<sub>s</sub>) = cos(Ω n), &#160; Ω = 2π f / f<sub>s</sub></p>
+      <p>The program only sees <span class="m">n</span>. Its frequency is <span class="m">Ω</span> in radians per sample, or <span class="m">f/f<sub>s</sub></span> in cycles per sample. Because <span class="m">cos(Ω n) = cos((2π − Ω) n) = cos((Ω + 2π) n)</span> for integer <span class="m">n</span>, every Ω outside <span class="m">[0, π]</span> looks like one inside: the tone appears at</p>
+      <p class="formula">f<sub>alias</sub> = | f − k f<sub>s</sub> | ∈ [0, f<sub>s</sub>/2]</p>
+      <div class="cards one"><div class="card"><h3>Try</h3>
+        <p class="note">Press <b>sweep</b>: f runs from 0 to 3 f<sub>s</sub>. Watch the dashed reconstruction slow down above f<sub>s</sub>/2, stop at f<sub>s</sub>, and the phasor turn backwards between f<sub>s</sub>/2 and f<sub>s</sub> (the wagon-wheel effect).</p></div></div>
+    </div>
+    <div class="fig">
+      <div class="controls">
+        <div class="ctl"><label for="s1-f">tone f</label><input type="range" id="s1-f" min="0" max="30000" step="10" value="1300"><output id="s1-f-o"></output></div>
+        <div class="ctl"><label for="s1-fs">f<sub>s</sub></label><input type="range" id="s1-fs" min="1000" max="20000" step="100" value="10000"><output id="s1-fs-o"></output></div>
+        <div class="ctl"><label for="s1-m">samples shown</label><input type="range" id="s1-m" min="8" max="60" step="1" value="24"><output id="s1-m-o"></output></div>
+        <button class="b" id="s1-sweep" type="button">sweep 0 → 3 f<sub>s</sub></button>
+      </div>
+      <canvas id="cv-s1-time" aria-label="Analog cosine, its samples and the signal reconstructed from the samples"></canvas>
+      <div class="pair">
+        <canvas id="cv-s1-fold" aria-label="Folding diagram: apparent frequency versus true frequency"></canvas>
+        <canvas id="cv-s1-ph" aria-label="Phasor: each sample turns the pointer by the digital frequency Omega"></canvas>
+      </div>
+      <div class="readout" id="ro-s1"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== 2 -->
+<section class="sec" id="mix">
+  <div class="sec-head"><div class="eyebrow">2 · Two tones</div><h2>A mixed signal: the higher tone folds back</h2></div>
+  <div class="grid2">
+    <div class="col">
+      <p>The input is <span class="m">x(t) = A<sub>1</sub> cos(2π f<sub>1</sub> t) + A<sub>2</sub> cos(2π f<sub>2</sub> t + φ<sub>2</sub>)</span>. Tone 1 is the one we want; tone 2 lies above <span class="m">f<sub>s</sub>/2</span>.</p>
+      <p>After sampling, tone 2 is a perfectly ordinary tone at <span class="m">f<sub>alias</sub></span>. The spectrum of the samples has no memory of where it came from – no digital filter can remove it when it lands inside the wanted band.</p>
+      <div class="cards one">
+        <div class="card"><h3>Presets</h3>
+          <div class="seg" id="s2-pre" role="group" aria-label="Presets">
+            <button type="button" data-v="0" aria-pressed="true">tone + alias</button>
+            <button type="button" data-v="1" aria-pressed="false">knock 6.5 + 10.5 kHz</button>
+            <button type="button" data-v="2" aria-pressed="false">alias on top</button>
+            <button type="button" data-v="3" aria-pressed="false">no alias</button>
+          </div>
+          <p class="note" id="s2-pre-note"></p>
+        </div>
+      </div>
+    </div>
+    <div class="fig">
+      <div class="controls">
+        <div class="ctl"><label for="l-fs">f<sub>s</sub></label><input type="range" id="l-fs" min="2000" max="50000" step="100" value="10000"><output id="l-fs-o"></output></div>
+        <div class="ctl"><label for="l-f1">f<sub>1</sub></label><input type="range" id="l-f1" min="0" max="60000" step="25" value="1000"><output id="l-f1-o"></output></div>
+        <div class="ctl"><label for="l-a1">A<sub>1</sub></label><input type="range" id="l-a1" min="0" max="1" step="0.01" value="0.55"><output id="l-a1-o"></output></div>
+        <div class="ctl"><label for="l-f2">f<sub>2</sub></label><input type="range" id="l-f2" min="0" max="60000" step="25" value="8500"><output id="l-f2-o"></output></div>
+        <div class="ctl"><label for="l-a2">A<sub>2</sub></label><input type="range" id="l-a2" min="0" max="1" step="0.01" value="0.35"><output id="l-a2-o"></output></div>
+        <div class="ctl"><label for="l-p2">φ<sub>2</sub></label><input type="range" id="l-p2" min="0" max="360" step="5" value="60"><output id="l-p2-o"></output></div>
+        <div class="ctl"><label for="l-m">samples shown</label><input type="range" id="l-m" min="10" max="120" step="1" value="40"><output id="l-m-o"></output></div>
+      </div>
+      <canvas id="cv-s2-time" aria-label="Two-tone signal, its samples and the reconstruction from the samples"></canvas>
+      <canvas id="cv-s2-spec" aria-label="Analog spectrum with Nyquist zones and the folding of tone 2, and the spectrum of the samples"></canvas>
+      <div class="readout" id="ro-s2"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== 3 -->
+<section class="sec" id="aaf">
+  <div class="sec-head"><div class="eyebrow">3 · Before the ADC</div><h2>The anti-aliasing filter</h2></div>
+  <div class="grid2">
+    <div class="col">
+      <p>An analog low-pass in front of the sampler attenuates everything above <span class="m">f<sub>s</sub>/2</span> <em>before</em> it can fold. The model here is a Butterworth filter of order <span class="m">n</span> (order 1 = RC):</p>
+      <p class="formula">|H(f)| = 1 / √(1 + (f/f<sub>c</sub>)<sup>2n</sup>)</p>
+      <p>Each order adds 20 dB per decade (6 dB per octave) above <span class="m">f<sub>c</sub></span>. The filter acts on the tones and on broadband sensor noise: without it, all noise up to the sensor bandwidth folds into <span class="m">[0, f<sub>s</sub>/2]</span>.</p>
+      <div class="cards one"><div class="card"><h3>Things to notice</h3>
+        <p class="note">An RC filter at f<sub>c</sub> = f<sub>s</sub>/2 hardly helps. Steeper filters do – but cost passband loss and phase shift near f<sub>c</sub>, so f<sub>c</sub> must keep a distance from f<sub>1</sub>: that is why f<sub>s</sub> is chosen 2.5 – 5 × f<sub>max</sub>. Raise the noise slider and compare the noise floor with and without the filter.</p></div></div>
+    </div>
+    <div class="fig">
+      <div class="controls">
+        <div class="seg" id="l-filt" role="group" aria-label="Filter on or off">
+          <button type="button" data-v="0" aria-pressed="true">no filter</button>
+          <button type="button" data-v="1" aria-pressed="false">filter on</button>
+        </div>
+        <div class="ctl"><label for="l-ord">order n</label><input type="range" id="l-ord" min="1" max="8" step="1" value="4"><output id="l-ord-o"></output></div>
+        <div class="ctl"><label for="l-fc">cut-off f<sub>c</sub></label><input type="range" id="l-fc" min="0" max="1000" step="1" value="560"><output id="l-fc-o"></output></div>
+        <div class="ctl"><label for="l-nz">noise (0 … 200 kHz)</label><input type="range" id="l-nz" min="0" max="200" step="1" value="0"><output id="l-nz-o"></output></div>
+        <div class="ctl"><label for="l-fs3">f<sub>s</sub></label><input type="range" id="l-fs3" min="2000" max="50000" step="100" value="10000"><output id="l-fs3-o"></output></div>
+      </div>
+      <canvas id="cv-s3-spec" aria-label="Analog spectrum with filter response, and spectrum of the samples after filtering"></canvas>
+      <canvas id="cv-s3-time" aria-label="Signal at the ADC input with and without filter, and its samples"></canvas>
+      <div class="readout" id="ro-s3"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== 4 -->
+<section class="sec" id="adc">
+  <div class="sec-head"><div class="eyebrow">4 · Inside the ADC</div><h2>Quantisation and sampling jitter</h2></div>
+  <div class="grid2">
+    <div class="col">
+      <p>The converter rounds every sample to one of <span class="m">2<sup>N</sup></span> levels over the full-scale range ±1 (step <span class="m">Δ = 2/2<sup>N</sup></span>), and it takes the sample at an instant that wanders by <span class="m">δ<sub>n</sub></span> with standard deviation <span class="m">σ<sub>j</sub></span>.</p>
+      <p class="formula">σ<sub>q</sub><sup>2</sup> = Δ<sup>2</sup>/12 &#160;→&#160; SNR = 6.02 N + 1.76 dB</p>
+      <p class="formula">SNR<sub>j</sub> = −20 log<sub>10</sub>(2π f σ<sub>j</sub>)</p>
+      <p>The measurement works as in Exercise 4.3: <span class="m">x[n]</span> = filtered tones at the ideal instants, <span class="m">y[n]</span> = what the ADC delivers; SNR = Σx² / Σ(y−x)².</p>
+      <div class="cards one"><div class="card"><h3>Try</h3>
+        <p class="note">Preset “knock 6.5 + 10.5 kHz”, then raise σ<sub>j</sub> to 1 µs: the effective number of bits drops far below N. With few bits and a slow tone the error is no longer noise-like – look at the error trace. Noise set in section 3 counts here too.</p></div></div>
+    </div>
+    <div class="fig">
+      <div class="controls">
+        <div class="ctl"><label for="l-bits">bits N</label><input type="range" id="l-bits" min="2" max="17" step="1" value="17"><output id="l-bits-o"></output></div>
+        <div class="ctl"><label for="l-jit">jitter σ<sub>j</sub></label><input type="range" id="l-jit" min="0" max="100" step="1" value="0"><output id="l-jit-o"></output></div>
+        <div class="ctl"><label for="l-m4">samples shown</label><input type="range" id="l-m4" min="10" max="120" step="1" value="30"><output id="l-m4-o"></output></div>
+      </div>
+      <canvas id="cv-s4-time" aria-label="Ideal samples, ADC output and the error"></canvas>
+      <canvas id="cv-s4-spec" aria-label="Spectrum of the ADC output with the noise floor"></canvas>
+      <div class="readout" id="ro-s4"></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="sum">
+  <div class="sec-head"><div class="eyebrow">Summary</div><h2>The formulas on one page</h2></div>
+  <dl class="sum">
+    <dt>Sampling theorem</dt><dd>f<sub>s</sub> &gt; 2 f<sub>max</sub>, Nyquist frequency f<sub>N</sub> = f<sub>s</sub>/2</dd>
+    <dt>Digital frequency</dt><dd>Ω = 2π f / f<sub>s</sub> rad/sample, periodic in 2π</dd>
+    <dt>Alias</dt><dd>f<sub>alias</sub> = |f − k f<sub>s</sub>|, k so that 0 ≤ f<sub>alias</sub> ≤ f<sub>s</sub>/2</dd>
+    <dt>Butterworth</dt><dd>|H| = 1/√(1 + (f/f<sub>c</sub>)<sup>2n</sup>), −20 n dB/decade</dd>
+    <dt>Quantisation</dt><dd>Δ = V<sub>FS</sub>/2<sup>N</sup>, σ<sub>q</sub><sup>2</sup> = Δ²/12, SNR = 6.02 N + 1.76 dB</dd>
+    <dt>Jitter</dt><dd>SNR<sub>j</sub> = −20 log<sub>10</sub>(2π f σ<sub>j</sub>)</dd>
+    <dt>ENOB</dt><dd>(SNR − 1.76) / 6.02</dd>
+  </dl>
+  <footer>Companion page to Exercise Sheet 4 (Sampling) of the DSP lecture. All curves are computed in the browser; the noise uses a fixed seed, so every view is reproducible.</footer>
+</section>
+</div>
+
+<script>
+(() => {
+"use strict";
+// =============================================================== system
+const PI = Math.PI;
+const gT = (t, T) => (s2(t) - s2(t - T)) / T;
+
+const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const GN = (() => { const r = rng(7); const out = new Float64Array(8192); for (let i = 0; i < out.length; i++) { const u = Math.max(r(), 1e-12), v = r(); out[i] = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * PI * v); } return out; })();
+const sinc = u => Math.abs(u) < 1e-12 ? 1 : Math.sin(PI * u) / (PI * u);
+const wrap = p => { p = (p + PI) % (2 * PI); if (p < 0) p += 2 * PI; return p - PI; };
+
+function fft(re, im, inv) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = 2 * PI / len * (inv ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+      for (let j = 0; j < len / 2; j++) { const a = i + j, b = a + len / 2; const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
+  }
+  if (inv) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+// ============================================================= format
+const fm = (v, d = 2) => { if (!isFinite(v)) return "∞"; if (Math.abs(v) < 1e-12) v = 0; return v.toLocaleString("en-US", { maximumFractionDigits: d }).replace("-", "−"); };
+const ms = t => fm(t * 1000, Math.abs(t) < 0.005 ? 1 : 0) + " ms";
+const par = v => v < 0 ? "(" + fm(v, 3) + ")" : fm(v, 3);
+
+// ============================================================= colors
+let COL = {};
+const readColors = () => { const s = getComputedStyle(document.documentElement); const g = n => s.getPropertyValue(n).trim();
+  COL = { ink: g("--ink"), muted: g("--muted"), line: g("--line"), ghost: g("--ghost"), acc: g("--accent"), teal: g("--teal"), violet: g("--violet"), red: g("--red"), bg: g("--bg") }; };
+
+// ============================================================= plotting
+function canvasCtx(cv, aspect, narrowAspect) {
+  const w = cv.clientWidth || cv.parentElement.clientWidth;
+  const h = Math.round(w * (w < 560 ? (narrowAspect || aspect * 1.3) : aspect));
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + "px";
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+function Panel(c, spec) {
+  const LM = spec.lm ?? 42, RM = 14, TT = 22, GAP = 14, BOT = spec.bot ?? 26;
+  const avail = c.h - BOT, [a, b] = spec.frac || [0, 1];
+  const P = { L: LM, W: c.w - LM - RM, T: a * avail + TT, x0: spec.x[0], x1: spec.x[1], y0: spec.y[0], y1: spec.y[1] };
+  P.H = (b - a) * avail - TT - GAP;
+  P.X = x => P.L + (x - P.x0) / (P.x1 - P.x0) * P.W;
+  P.Yr = y => P.T + P.H - (y - P.y0) / (P.y1 - P.y0) * P.H;
+  P.Y = y => P.Yr(Math.min(P.y1, Math.max(P.y0, y)));
+  P.invX = px => P.x0 + (px - P.L) / P.W * (P.x1 - P.x0);
+  P.invY = py => P.y0 + (P.T + P.H - py) / P.H * (P.y1 - P.y0);
+  const ctx = c.ctx;
+  P.axes = (title, color, yt, yfmt = fm) => {
+    ctx.save(); ctx.strokeStyle = COL.line; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(P.L + 0.5, P.T); ctx.lineTo(P.L + 0.5, P.T + P.H); ctx.stroke();
+    if (P.y0 < 0 && P.y1 > 0) { ctx.beginPath(); ctx.moveTo(P.L, Math.round(P.Y(0)) + 0.5); ctx.lineTo(P.L + P.W, Math.round(P.Y(0)) + 0.5); ctx.stroke(); }
+    ctx.fillStyle = COL.muted; ctx.font = "11px 'IBM Plex Sans', sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    (yt || []).forEach(v => { if (v < P.y0 - 1e-9 || v > P.y1 + 1e-9) return; ctx.beginPath(); ctx.moveTo(P.L - 4, P.Y(v)); ctx.lineTo(P.L, P.Y(v)); ctx.stroke(); ctx.fillText(yfmt(v), P.L - 6, P.Y(v)); });
+    if (title) { ctx.fillStyle = color || COL.ink; ctx.font = "600 13px 'IBM Plex Sans', sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText(title, P.L, P.T - 8, P.W); }
+    ctx.restore();
+  };
+  P.xticks = (a, b, step, label, ff = fm) => {
+    ctx.save(); ctx.strokeStyle = COL.line; ctx.fillStyle = COL.muted; ctx.font = "11px 'IBM Plex Sans', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const n = Math.round((b - a) / step); const skip = Math.max(1, Math.ceil(30 / (P.W / n)));
+    for (let i = 0; i <= n; i++) { const v = a + i * step; ctx.beginPath(); ctx.moveTo(P.X(v), P.T + P.H); ctx.lineTo(P.X(v), P.T + P.H + 4); ctx.stroke(); if (i % skip === 0) ctx.fillText(ff(+v.toFixed(9)), P.X(v), P.T + P.H + 6); }
+    if (label) { ctx.textAlign = "right"; ctx.fillText(label, P.L + P.W, P.T + P.H + 19); }
+    ctx.restore();
+  };
+  P.clip = fn => { ctx.save(); ctx.beginPath(); ctx.rect(P.L, P.T - 2, P.W, P.H + 4); ctx.clip(); fn(); ctx.restore(); };
+  P.stem = (x, y, col, o = {}) => {
+    if (x < P.x0 || x > P.x1) return; const r = o.r ?? 4;
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = o.lw ?? 2; if (o.alpha) ctx.globalAlpha = o.alpha;
+    ctx.beginPath(); ctx.moveTo(P.X(x), P.Y(0)); ctx.lineTo(P.X(x), P.Y(y)); ctx.stroke();
+    if (r > 0) { ctx.beginPath(); ctx.arc(P.X(x), P.Y(y), r, 0, 2 * PI); ctx.fillStyle = o.hollow ? COL.bg : col; ctx.fill(); ctx.lineWidth = 1.3; ctx.stroke(); }
+    ctx.restore();
+  };
+  P.line = (xs, ys, col, o = {}) => P.clip(() => {
+    ctx.strokeStyle = col; ctx.lineWidth = o.lw ?? 2; ctx.setLineDash(o.dash ? [6, 4] : []); ctx.lineJoin = "round"; if (o.alpha) ctx.globalAlpha = o.alpha;
+    const span = P.y1 - P.y0; ctx.beginPath(); let pen = false;
+    for (let i = 0; i < xs.length; i++) { const y = ys[i]; if (!isFinite(y)) { pen = false; continue; }
+      if (pen && o.brk && Math.abs(y - ys[i - 1]) > o.brk) pen = false;
+      const px = P.X(xs[i]), py = P.Yr(Math.max(P.y0 - 5 * span, Math.min(P.y1 + 5 * span, y)));
+      if (pen) ctx.lineTo(px, py); else ctx.moveTo(px, py); pen = true; }
+    ctx.stroke();
+  });
+  P.area = (xs, ys, col, alpha = 0.35) => P.clip(() => {
+    ctx.fillStyle = col; ctx.globalAlpha = alpha; ctx.beginPath(); ctx.moveTo(P.X(xs[0]), P.Y(0));
+    xs.forEach((x, i) => ctx.lineTo(P.X(x), P.Y(ys[i]))); ctx.lineTo(P.X(xs[xs.length - 1]), P.Y(0)); ctx.closePath(); ctx.fill();
+  });
+  P.rect = (xa, xb, y, col, alpha) => P.clip(() => { ctx.fillStyle = col; ctx.globalAlpha = alpha; const ya = P.Y(0), yb = P.Y(y); ctx.fillRect(P.X(xa), Math.min(ya, yb), Math.max(1, P.X(xb) - P.X(xa) - 0.5), Math.abs(yb - ya)); });
+  P.vline = (x, col) => { if (x < P.x0 || x > P.x1) return; ctx.save(); ctx.strokeStyle = col; ctx.setLineDash([2, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(P.X(x), P.T); ctx.lineTo(P.X(x), P.T + P.H); ctx.stroke(); ctx.restore(); };
+  P.dot = (x, y, col, r = 6) => { ctx.save(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(P.X(x), P.Y(y), r, 0, 2 * PI); ctx.fill(); ctx.restore(); };
+  P.arrow = (x, y, col, label) => { ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2.4; const px = P.X(x), py = P.Y(y);
+    ctx.beginPath(); ctx.moveTo(px, P.Y(0)); ctx.lineTo(px, py + 6); ctx.stroke(); ctx.beginPath(); ctx.moveTo(px - 6, py + 9); ctx.lineTo(px + 6, py + 9); ctx.lineTo(px, py - 1); ctx.closePath(); ctx.fill();
+    if (label) { ctx.font = "12px 'IBM Plex Sans', sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(label, px + 9, py + 6); } ctx.restore(); };
+  P.text = (x, y, s, col, align = "left") => { ctx.save(); ctx.fillStyle = col; ctx.font = "12px 'IBM Plex Sans', sans-serif"; ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(s, P.X(x), P.Y(y)); ctx.restore(); };
+  P.legend = items => {
+    ctx.save(); ctx.font = "12px 'IBM Plex Sans', sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    const wmax = Math.max(...items.map(it => ctx.measureText(it.t).width)) + 30; const x = P.L + P.W - wmax;
+    items.forEach((it, i) => { const y = P.T + 8 + i * 17; ctx.strokeStyle = it.c; ctx.lineWidth = 2.2; ctx.setLineDash(it.dash ? [5, 3] : []);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 22, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = COL.ink; ctx.fillText(it.t, x + 28, y); });
+    ctx.restore();
+  };
+  return P;
+}
+const yrange = (y, lo = -0.5, pad = 0.15) => { const mn = Math.min(lo, ...y), mx = Math.max(0.5, ...y), p = pad * (mx - mn); return [mn - p, mx + p]; };
+const nice = r => { const span = r[1] - r[0]; if (!(span > 0)) return [0]; const raw = span / 4; const mag = 10 ** Math.floor(Math.log10(raw)); const st = [1, 2, 2.5, 5, 10].map(v => v * mag).find(v => v >= raw); const out = []; for (let v = Math.ceil(r[0] / st) * st; v <= r[1] + 1e-9; v += st) out.push(+v.toFixed(8)); return out; };
+
+const $ = id => document.getElementById(id);
+const renderers = [];
+const reg = fn => { renderers.push(fn); return fn; };
+const bindRange = (id, fn, fmtOut) => { const el = $(id), o = $(id + "-o"); const f = () => { if (o && fmtOut) o.textContent = fmtOut(+el.value); fn(); }; el.addEventListener("input", f); if (o && fmtOut) o.textContent = fmtOut(+el.value); return el; };
+const bindSeg = (id, fn) => { let v = +document.querySelector(`#${id} button[aria-pressed="true"]`).dataset.v; document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener("click", () => { v = +b.dataset.v; document.querySelectorAll(`#${id} button`).forEach(o => o.setAttribute("aria-pressed", o === b)); fn(); })); return () => v; };
+
+
+
+// ============================================================= helpers for this page
+const fF = f => Math.abs(f) >= 1000 ? fm(f / 1000, Math.abs(f) >= 10000 ? 2 : 3) + " kHz" : fm(f, 0) + " Hz";
+const kHzTick = v => fm(v / 1000, 1);
+const aliasOf = (f, fs) => { const r = ((f % fs) + fs) % fs; return r <= fs / 2 ? r : fs - r; };
+const zoneOf = (f, fs) => Math.floor(f / (fs / 2) + 1e-12);
+const GJ = (() => { const r = rng(11); const out = new Float64Array(16384); for (let i = 0; i < out.length; i++) { const u = Math.max(r(), 1e-12), v = r(); out[i] = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * PI * v); } return out; })();
+const GZ = (() => { const r = rng(23); const out = new Float64Array(16384); for (let i = 0; i < out.length; i++) { const u = Math.max(r(), 1e-12), v = r(); out[i] = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * PI * v); } return out; })();
+const gi = (arr, n) => arr[((n % arr.length) + arr.length) % arr.length];
+const db = v => { const r = 20 * Math.log10(Math.max(v, 1e-12)); return Math.abs(r) < 0.005 ? 0 : r; };
+function vbar(P, ctx, x, y, col, o = {}) {
+  if (x < P.x0 || x > P.x1) return;
+  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = o.lw ?? 4; ctx.setLineDash(o.dash ? [6, 4] : []); if (o.alpha) ctx.globalAlpha = o.alpha;
+  ctx.beginPath(); ctx.moveTo(P.X(x), P.Y(P.y0)); ctx.lineTo(P.X(x), P.Y(y)); ctx.stroke(); ctx.restore();
+}
+function label(ctx, x, y, s, col, align = "left", bold = false) {
+  ctx.save(); ctx.fillStyle = col; ctx.font = (bold ? "600 " : "") + "12px 'IBM Plex Sans', sans-serif"; ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(s, x, y); ctx.restore();
+}
+
+// ============================================================= hero
+reg(() => {
+  const c = canvasCtx($("cv-hero"), 0.55, 0.7);
+  const N = 14, fsig = 0.92, t = lin(0, N, 1400);
+  const P = Panel(c, { x: [-0.3, N + 0.3], y: [-1.35, 1.5], lm: 4, bot: 4 });
+  P.line(t, t.map(v => Math.cos(2 * PI * fsig * v + 0.4)), COL.teal, { lw: 1.6, alpha: 0.8 });
+  P.line(t, t.map(v => Math.cos(2 * PI * (1 - fsig) * v - 0.4)), COL.acc, { lw: 3, dash: true });
+  for (let n = 0; n <= N; n++) P.stem(n, Math.cos(2 * PI * fsig * n + 0.4), COL.ink, { r: 5, lw: 1.6 });
+  P.text(0.2, 1.35, "analog tone at 0.92 f_s", COL.teal);
+  P.text(N - 0.2, 1.35, "what the samples show: 0.08 f_s", COL.acc, "right");
+});
+
+// ============================================================= 1 · one tone
+const S1 = { f: 1300, fs: 10000, m: 24, ph: 0.5 };
+let sweepOn = false, sweepLast = 0;
+const drawS1 = reg(() => {
+  const { f, fs, m, ph } = S1, fa = aliasOf(f, fs), r = ((f % fs) + fs) % fs, mir = r > fs / 2;
+  // ---- time plot (x axis in samples)
+  let c = canvasCtx($("cv-s1-time"), 0.42, 0.7);
+  let P = Panel(c, { x: [0, m], y: [-1.3, 1.45] });
+  P.axes("x(t) analog (teal), samples x[n] (dark), reconstruction from the samples (orange, dashed)", COL.ink, [-1, 0, 1]);
+  const npts = Math.min(6000, Math.max(800, Math.round(f / fs * m * 24)));
+  const t = lin(0, m, npts);
+  P.line(t, t.map(u => Math.cos(2 * PI * f / fs * u + ph)), COL.teal, { lw: 1.5, alpha: 0.85 });
+  P.line(t, t.map(u => mir ? Math.cos(2 * PI * (fs - r) / fs * u - ph) : Math.cos(2 * PI * r / fs * u + ph)), COL.acc, { lw: 2.6, dash: true });
+  for (let n = 0; n <= m; n++) P.stem(n, Math.cos(2 * PI * f / fs * n + ph), COL.ink, { r: 4, lw: 1.5 });
+  P.xticks(0, m, m > 30 ? 10 : 5, "n (sample index)", v => fm(v, 0));
+  // ---- folding diagram
+  c = canvasCtx($("cv-s1-fold"), 0.66, 0.75);
+  P = Panel(c, { x: [0, 3], y: [0, 0.56], lm: 38 });
+  for (let k = 0; k < 6; k++) P.rect(k * 0.5, (k + 1) * 0.5, 0.56, k === 0 ? COL.teal : (k % 2 ? COL.ghost : COL.bg), k === 0 ? 0.16 : 0.5);
+  P.axes("apparent f_alias / f_s versus true f / f_s", COL.ink, [0, 0.25, 0.5]);
+  const xs = lin(0, 3, 601); P.line(xs, xs.map(v => aliasOf(v, 1)), COL.acc, { lw: 2.4 });
+  const xf = Math.min(3, f / fs), yf = fa / fs;
+  c.ctx.save(); c.ctx.strokeStyle = COL.ink; c.ctx.setLineDash([3, 3]); c.ctx.beginPath(); c.ctx.moveTo(P.X(xf), P.Y(0)); c.ctx.lineTo(P.X(xf), P.Y(yf)); c.ctx.lineTo(P.X(0), P.Y(yf)); c.ctx.stroke(); c.ctx.restore();
+  P.dot(xf, yf, COL.ink, 6);
+  P.xticks(0, 3, 0.5, "f / f_s", v => ["0", "½", "1", "1½", "2", "2½", "3"][Math.round(v * 2)]);
+  // ---- phasor
+  c = canvasCtx($("cv-s1-ph"), 0.66, 0.75);
+  const ctx = c.ctx, R = Math.min(c.w, c.h) * 0.36, cx = c.w / 2, cy = c.h / 2 + 8, Om = 2 * PI * f / fs;
+  label(ctx, 8, 12, "phasor e^{jΩn}: each sample turns by Ω", COL.ink, "left", true);
+  ctx.save(); ctx.strokeStyle = COL.line; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - R - 10, cy); ctx.lineTo(cx + R + 10, cy); ctx.moveTo(cx, cy - R - 10); ctx.lineTo(cx, cy + R + 10); ctx.stroke(); ctx.restore();
+  const nPh = Math.min(m, 10);
+  for (let n = nPh; n >= 0; n--) {
+    const a = Om * n + ph, px = cx + R * Math.cos(a), py = cy - R * Math.sin(a);
+    ctx.save(); ctx.globalAlpha = 1 - 0.75 * n / nPh; ctx.fillStyle = n === 0 ? COL.ink : COL.acc; ctx.beginPath(); ctx.arc(px, py, n === 0 ? 7 : 5.5, 0, 2 * PI); ctx.fill();
+    ctx.fillStyle = COL.ink; ctx.font = "11px 'IBM Plex Sans', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(n), cx + (R + 16) * Math.cos(a), cy - (R + 16) * Math.sin(a)); ctx.restore();
+  }
+  const step = wrap(Om);   // apparent step in (-pi, pi]
+  ctx.save(); ctx.strokeStyle = COL.teal; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.arc(cx, cy, R * 0.45, -ph, -(ph + step), step > 0); ctx.stroke();
+  ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * Math.cos(ph), cy - R * Math.sin(ph)); ctx.stroke(); ctx.restore();
+  label(ctx, cx, cy + R + 30 > c.h - 8 ? c.h - 10 : cy + R + 30, step >= 0 ? "apparent turn: counter-clockwise" : "apparent turn: clockwise (mirrored)", step >= 0 ? COL.teal : COL.acc, "center", true);
+  // ---- readout
+  const k = zoneOf(f, fs);
+  $("ro-s1").textContent =
+    `f = ${fF(f)}, f_s = ${fF(fs)}, Nyquist f_s/2 = ${fF(fs / 2)}\n` +
+    `normalised f/f_s = ${fm(f / fs, 3)} cycles/sample,  Ω = 2πf/f_s = ${fm(Om / PI, 3)}π rad/sample\n` +
+    `apparent Ω (wrapped to −π…π) = ${fm(step / PI, 3)}π  →  f_alias = ${fF(fa)}\n` +
+    (f <= fs / 2 ? "below f_s/2: the samples show the true frequency." :
+      `Nyquist zone ${k + 1}${mir ? " (mirrored: phase reversed)" : " (not mirrored)"}: the tone is aliased.`);
+});
+bindRange("s1-f", () => { S1.f = +$("s1-f").value; drawS1(); }, v => fF(v));
+bindRange("s1-fs", () => { S1.fs = +$("s1-fs").value; drawS1(); }, v => fF(v));
+bindRange("s1-m", () => { S1.m = +$("s1-m").value; drawS1(); }, v => fm(v, 0));
+const sweepBtn = $("s1-sweep");
+const sweepStep = ts => {
+  if (!sweepOn) return;
+  const dt = sweepLast ? Math.min(0.05, (ts - sweepLast) / 1000) : 0; sweepLast = ts;
+  const end = Math.min(3 * S1.fs, +$("s1-f").max);
+  S1.f = Math.min(end, S1.f + dt * end / 12);
+  $("s1-f").value = S1.f; $("s1-f-o").textContent = fF(S1.f); drawS1();
+  if (S1.f >= end) { sweepOn = false; sweepBtn.textContent = "sweep 0 → 3 fs"; return; }
+  requestAnimationFrame(sweepStep);
+};
+sweepBtn.addEventListener("click", () => {
+  sweepOn = !sweepOn; sweepBtn.textContent = sweepOn ? "stop" : "sweep 0 → 3 fs";
+  if (sweepOn) { if (S1.f >= Math.min(3 * S1.fs, +$("s1-f").max) - 1) S1.f = 0; sweepLast = 0; requestAnimationFrame(sweepStep); }
+});
+
+// ============================================================= the shared lab (sections 2 – 4)
+const L = { fs: 10000, f1: 1000, a1: 0.55, f2: 8500, a2: 0.35, p2: 60, m: 40, filt: 0, ord: 4, fcv: 560, nz: 0, bits: 17, jit: 0, m4: 30 };
+const fcOf = v => 200 * Math.pow(250, v / 1000);
+const BN = 200000;                         // bandwidth of the broadband sensor noise
+function Hc_bw(f, n, fc) {                 // analog Butterworth, poles on the left half circle
+  let re = 1, im = 0; const w = f / fc;
+  for (let k = 1; k <= n; k++) {
+    const th = PI * (2 * k + n - 1) / (2 * n), pr = Math.cos(th), pi_ = Math.sin(th);
+    const nr = -pr, ni = -pi_, dr = -pr, di = w - pi_, d = dr * dr + di * di;     // (-p) / (jw - p)
+    const tr = (nr * dr + ni * di) / d, ti = (ni * dr - nr * di) / d;
+    const r2 = re * tr - im * ti; im = re * ti + im * tr; re = r2;
+  }
+  return [re, im];
+}
+const Hl = f => L.filt ? Hc_bw(f, L.ord, fcOf(L.fcv)) : [1, 0];
+const tonesIn = () => [{ f: L.f1, A: L.a1, ph: 0.3 }, { f: L.f2, A: L.a2, ph: L.p2 * PI / 180 }];
+const tonesAdc = () => tonesIn().map(t => { const [a, b] = Hl(t.f); return { f: t.f, A: t.A * Math.hypot(a, b), ph: t.ph + Math.atan2(b, a), g: Math.hypot(a, b) }; });
+const noiseGain2 = () => { if (!L.filt) return 1; let s = 0; const K = 4000; for (let i = 0; i < K; i++) { const [a, b] = Hl((i + 0.5) * BN / K); s += a * a + b * b; } return s / K; };
+const sigmaNoise = () => L.nz / 1000 * Math.sqrt(noiseGain2());
+const sjOf = () => L.jit * 1e-7;                     // slider 0..100 -> 0..10 us
+const quant = v => { if (L.bits > 16) return v; const d = 2 / 2 ** L.bits, q = Math.max(-(2 ** (L.bits - 1)), Math.min(2 ** (L.bits - 1) - 1, Math.floor(v / d + 0.5))); return q * d; };
+function adcRun(n0, N) {                   // ideal x[n] and ADC output y[n] for n = n0 .. n0+N-1
+  const T = 1 / L.fs, tn = tonesAdc(), sn = sigmaNoise(), sj = sjOf(), x = new Float64Array(N), y = new Float64Array(N), yi = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const n = n0 + i, t = n * T, tj = t + sj * gi(GJ, n);
+    let a = 0, b = 0; for (const s of tn) { a += s.A * Math.cos(2 * PI * s.f * t + s.ph); b += s.A * Math.cos(2 * PI * s.f * tj + s.ph); }
+    x[i] = a; yi[i] = b + sn * gi(GZ, n); y[i] = quant(yi[i]);
+  }
+  return { x, y, yi };
+}
+function spectrumDb(y) {                   // Hann window, dB re a full-scale sine
+  const N = y.length, re = new Float64Array(N), im = new Float64Array(N); let sw = 0;
+  for (let i = 0; i < N; i++) { const w = 0.5 - 0.5 * Math.cos(2 * PI * i / N); re[i] = y[i] * w; sw += w; }
+  fft(re, im, false); const out = new Float64Array(N / 2 + 1);
+  for (let k = 0; k <= N / 2; k++) out[k] = db(2 * Math.hypot(re[k], im[k]) / sw);
+  return out;
+}
+
+// ---------------- analog spectrum panel (linear amplitude) with Nyquist zones and folding
+function analogPanel(c, frac, opts) {
+  const ctx = c.ctx, fs = L.fs, fmax0 = Math.max(1.15 * Math.max(L.f1, L.f2), 1.2 * fs);
+  const fmax = Math.ceil(fmax0 / (fs / 2)) * fs / 2;
+  const P = Panel(c, { frac, x: [0, fmax], y: [0, 1.18] });
+  for (let k = 0; k * fs / 2 < fmax; k++) P.rect(k * fs / 2, Math.min(fmax, (k + 1) * fs / 2), 1.18, k === 0 ? COL.teal : (k % 2 ? COL.ghost : COL.bg), k === 0 ? 0.14 : 0.45);
+  P.axes(opts.title, COL.ink, [0, 0.5, 1]);
+  for (let k = 1; k * fs / 2 <= fmax; k++) P.vline(k * fs / 2, k % 2 ? COL.acc : COL.muted);
+  if (opts.showH && L.filt) { const fx = lin(0, fmax, 600); P.line(fx, fx.map(f => Math.hypot(...Hl(f))), COL.violet, { lw: 2.2 }); }
+  const tin = tonesIn(), tad = tonesAdc(), cols = [COL.teal, COL.acc];
+  tad.forEach((t, i) => {
+    if (L.filt && opts.showH) vbar(P, ctx, t.f, tin[i].A, cols[i], { lw: 5, alpha: 0.25 });
+    vbar(P, ctx, t.f, t.A, cols[i], { lw: 5 });
+    const fa = aliasOf(t.f, fs);
+    if (Math.abs(fa - t.f) > fs * 1e-6 && t.A > 0.005) {
+      vbar(P, ctx, fa, t.A, cols[i], { lw: 3, dash: true });
+      ctx.save(); ctx.strokeStyle = cols[i]; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
+      const x1 = P.X(t.f), x2 = P.X(fa), y1 = P.Y(t.A) - 4, yc = Math.max(P.T + 4, y1 - 40);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo((x1 + x2) / 2, yc - 20, x2, y1); ctx.stroke();
+      ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x2, y1); ctx.lineTo(x2 + (x1 > x2 ? 8 : -8), y1 - 7); ctx.stroke(); ctx.restore();
+    }
+  });
+  label(ctx, P.X(fs / 4), P.T + 10, "0 … f_s/2", COL.teal, "center", true);
+  const st = [500, 1000, 2000, 2500, 5000, 10000, 20000].find(v => v >= fmax / 9) || 20000;
+  P.xticks(0, Math.floor(fmax / st) * st, st, "f / kHz", kHzTick);
+  return P;
+}
+function digitalPanel(c, frac, spec, title) {
+  const fs = L.fs, N = (spec.length - 1) * 2, f = Array.from(spec, (_, k) => k * fs / N);
+  const P = Panel(c, { frac, x: [0, fs / 2], y: [-130, 8] });
+  P.axes(title, COL.ink, [-120, -80, -40, 0], v => fm(v, 0));
+  P.line(f, Array.from(spec), COL.ink, { lw: 1.4 });
+  const tad = tonesAdc(), cols = [COL.teal, COL.acc], names = ["tone 1", "tone 2"];
+  tad.forEach((t, i) => { if (t.A < 1e-4) return; const fa = aliasOf(t.f, fs); P.vline(fa, cols[i]);
+    label(c.ctx, P.X(fa) + (i ? -4 : 4), P.T + 10 + 14 * i, names[i] + (Math.abs(fa - t.f) > 1e-6 * fs ? " (alias)" : ""), cols[i], i ? "right" : "left", true); });
+  P.xticks(0, fs / 2, fs / 2 <= 5000 ? 500 : fs / 2 <= 12500 ? 1000 : fs / 2 <= 25000 ? 2500 : 5000, "f / kHz (0 … f_s/2)", kHzTick);
+  return P;
+}
+function timePanel(c, frac, M, title, opts = {}) {
+  const T = 1 / L.fs, K = 48, run = adcRun(-K, M + 2 * K + 1), tEnd = M * T;
+  const P = Panel(c, { frac, x: [0, tEnd * 1000], y: [-1.35, 1.35] });
+  P.axes(title, COL.ink, [-1, 0, 1]);
+  const npts = 1400, tt = lin(0, tEnd, npts);
+  if (opts.raw && L.filt) { const ti = tonesIn(); P.line(tt.map(v => v * 1000), tt.map(t => ti.reduce((s, q) => s + q.A * Math.cos(2 * PI * q.f * t + q.ph), 0)), COL.muted, { lw: 1.1, alpha: 0.7 }); }
+  const ta = tonesAdc();
+  P.line(tt.map(v => v * 1000), tt.map(t => ta.reduce((s, q) => s + q.A * Math.cos(2 * PI * q.f * t + q.ph), 0)), COL.teal, { lw: 1.6 });
+  if (opts.recon) {      // windowed-sinc reconstruction from the samples
+    const rec = tt.map(t => { const u = t / T; let s = 0; const n0 = Math.floor(u);
+      for (let n = n0 - K + 1; n <= n0 + K; n++) { const d = u - n, w = Math.abs(d) < K ? 0.5 + 0.5 * Math.cos(PI * d / K) : 0; s += run.y[n + K] * sinc(d) * w; } return s; });
+    P.line(tt.map(v => v * 1000), rec, COL.acc, { lw: 2.2, dash: true });
+  }
+  for (let n = 0; n <= M; n++) P.stem(n * T * 1000, run.y[n + K], COL.ink, { r: M > 60 ? 2.5 : 3.5, lw: 1.3 });
+  const step = tEnd * 1000 / 8, nice1 = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20].find(s => s >= step) || 20;
+  P.xticks(0, Math.floor(tEnd * 1000 / nice1) * nice1, nice1, "t / ms", v => fm(v, 2));
+  return P;
+}
+
+// ---------------- section 2
+const drawS2 = reg(() => {
+  let c = canvasCtx($("cv-s2-time"), 0.4, 0.7);
+  timePanel(c, [0, 1], L.m, "analog sum at the ADC (teal), samples (dark), reconstruction from the samples (orange, dashed)", { recon: true });
+  c = canvasCtx($("cv-s2-spec"), 0.72, 1.1);
+  analogPanel(c, [0, 0.5], { title: "analog spectrum: amplitudes, Nyquist zones (shaded) and where each tone lands (dashed)" });
+  const run = adcRun(0, 4096);
+  digitalPanel(c, [0.5, 1], spectrumDb(run.y), "spectrum of the samples in dBFS (Hann window, 4096 samples)");
+  const fs = L.fs, fa1 = aliasOf(L.f1, fs), fa2 = aliasOf(L.f2, fs);
+  $("ro-s2").textContent =
+    `f_s = ${fF(fs)}  →  only 0 … ${fF(fs / 2)} can be represented\n` +
+    `tone 1: ${fF(L.f1)}  →  appears at ${fF(fa1)}${L.f1 > fs / 2 ? "  (aliased!)" : ""}\n` +
+    `tone 2: ${fF(L.f2)}  →  appears at ${fF(fa2)}${L.f2 > fs / 2 ? "  (aliased!)" : ""}\n` +
+    (L.a1 > 0 && L.a2 > 0 ? `distance of the two lines after sampling: ${fF(Math.abs(fa1 - fa2))}` + (Math.abs(fa1 - fa2) < 1 ? "  – on top of each other: they add or cancel, depending on φ₂" : "") : "") +
+    (L.filt ? `\n(filter of section 3 is ON: amplitudes at the ADC are ${fm(tonesAdc()[0].g, 3)}·A₁ and ${fm(tonesAdc()[1].g, 3)}·A₂)` : "");
+});
+
+// ---------------- section 3
+const drawS3 = reg(() => {
+  let c = canvasCtx($("cv-s3-spec"), 0.72, 1.1);
+  analogPanel(c, [0, 0.5], { title: L.filt ? "before the ADC: input (pale), after the filter (solid), |H(f)| (violet)" : "before the ADC: no filter – everything above f_s/2 folds", showH: true });
+  const run = adcRun(0, 4096);
+  digitalPanel(c, [0.5, 1], spectrumDb(run.y), "spectrum of the samples in dBFS: tones, aliases and the folded noise floor");
+  c = canvasCtx($("cv-s3-time"), 0.34, 0.6);
+  timePanel(c, [0, 1], Math.min(L.m, 60), L.filt ? "input (grey), filter output at the ADC (teal), samples (dark)" : "signal at the ADC (teal), samples (dark)", { raw: true });
+  const ta = tonesAdc(), fc = fcOf(L.fcv), sn0 = L.nz / 1000, sn = sigmaNoise(), fa2 = aliasOf(L.f2, L.fs);
+  const H1 = Hl(L.f1), gd = (() => { const d = Math.max(1, L.f1 * 1e-3), a = Math.atan2(...Hl(L.f1 + d).slice().reverse()), b = Math.atan2(...Hl(Math.max(0, L.f1 - d)).slice().reverse()); return -(wrap(a - b)) / (2 * PI * 2 * d); })();
+  $("ro-s3").textContent = (L.filt ?
+    `Butterworth, order ${L.ord}, f_c = ${fF(fc)} (${fm(fc / (L.fs / 2), 2)} × f_s/2)\n` +
+    `tone 1 at ${fF(L.f1)}: |H| = ${fm(db(ta[0].g), 2)} dB, phase ${fm(db(1) + Math.atan2(H1[1], H1[0]) * 180 / PI, 1)}°, group delay ≈ ${fm(gd * 1e6, 0)} µs\n` +
+    `tone 2 at ${fF(L.f2)}: |H| = ${fm(db(ta[1].g), 1)} dB  →  its alias at ${fF(fa2)} has ${fm(ta[1].A, 4)} (${fm(db(ta[1].A), 1)} dBFS)\n`
+    : `no filter: tone 2 reaches the ADC with full amplitude ${fm(L.a2, 2)} (${fm(db(L.a2), 1)} dBFS), alias at ${fF(fa2)}\n`) +
+    `broadband noise: ${fm(sn0 * 1000, 0)} mV rms over 0 … 200 kHz → ${fm(sn * 1000, 1)} mV rms at the ADC` +
+    `\n  (all of it folds into 0 … f_s/2: ${fm(sn * 1000 / Math.sqrt(L.fs / 2 / 1000), 2)} mV per √kHz after sampling)`;
+});
+
+// ---------------- section 4
+const drawS4 = reg(() => {
+  const M = L.m4, T = 1 / L.fs, run = adcRun(0, M + 1), bitsOn = L.bits <= 16, D = bitsOn ? 2 / 2 ** L.bits : 0;
+  let c = canvasCtx($("cv-s4-time"), 0.62, 0.95);
+  let P = Panel(c, { frac: [0, 0.62], x: [0, M * T * 1000], y: [-1.25, 1.25] });
+  P.axes("ideal samples x[n] (teal rings), ADC output y[n] held for one period (orange)", COL.ink, [-1, 0, 1]);
+  const ta = tonesAdc(), tt = lin(0, M * T, 1000);
+  P.line(tt.map(v => v * 1000), tt.map(t => ta.reduce((s, q) => s + q.A * Math.cos(2 * PI * q.f * t + q.ph), 0)), COL.ghost, { lw: 1.4 });
+  const hx = [], hy = []; for (let n = 0; n < M; n++) { hx.push(n * T * 1000, (n + 1) * T * 1000); hy.push(run.y[n], run.y[n]); }
+  P.line(hx, hy, COL.acc, { lw: 2 });
+  for (let n = 0; n <= M; n++) { const px = P.X(n * T * 1000), py = P.Y(run.x[n]); c.ctx.save(); c.ctx.strokeStyle = COL.teal; c.ctx.lineWidth = 2; c.ctx.beginPath(); c.ctx.arc(px, py, 4.5, 0, 2 * PI); c.ctx.stroke(); c.ctx.restore(); }
+  P.xticks(0, M * T * 1000, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5].find(s => s >= M * T * 1000 / 8) || 5, "t / ms", v => fm(v, 2));
+  const e = Array.from({ length: M + 1 }, (_, n) => run.y[n] - run.x[n]);
+  const em = Math.max(1e-6, D * 0.75, ...e.map(Math.abs)) * 1.15;
+  P = Panel(c, { frac: [0.62, 1], x: [0, M * T * 1000], y: [-em, em] });
+  P.axes("error e[n] = y[n] − x[n]" + (bitsOn ? "  (dotted: ±Δ/2)" : ""), COL.ink, nice([-em, em]), v => em < 0.01 ? fm(v * 1000, 2) + "m" : fm(v, 3));
+  if (bitsOn) { [D / 2, -D / 2].forEach(v => { c.ctx.save(); c.ctx.strokeStyle = COL.muted; c.ctx.setLineDash([2, 3]); c.ctx.beginPath(); c.ctx.moveTo(P.L, P.Y(v)); c.ctx.lineTo(P.L + P.W, P.Y(v)); c.ctx.stroke(); c.ctx.restore(); }); }
+  for (let n = 0; n <= M; n++) P.stem(n * T * 1000, e[n], COL.red, { r: 3, lw: 1.4 });
+  // spectrum + numbers
+  const big = adcRun(0, 4096);
+  c = canvasCtx($("cv-s4-spec"), 0.38, 0.6);
+  digitalPanel(c, [0, 1], spectrumDb(big.y), "spectrum of the ADC output in dBFS");
+  let ps = 0, pe = 0, pq = 0; for (let i = 0; i < 4096; i++) { ps += big.x[i] ** 2; pe += (big.y[i] - big.x[i]) ** 2; pq += (big.y[i] - big.yi[i]) ** 2; }
+  ps /= 4096; pe /= 4096; pq /= 4096;
+  const sj = sjOf(), sn = sigmaNoise();
+  const pj = ta.reduce((s, q) => s + (q.A * 2 * PI * q.f * sj) ** 2 / 2, 0);
+  const pqT = bitsOn ? D * D / 12 : 0, snr = 10 * Math.log10(ps / Math.max(pe, 1e-30));
+  const th = 10 * Math.log10(ps / Math.max(pqT + pj + sn * sn, 1e-30));
+  $("ro-s4").textContent =
+    `N = ${bitsOn ? L.bits + " bits, Δ = " + fm(D * 1000, D < 0.01 ? 3 : 1) + " mV (full scale ±1 V)" : "∞ (no quantisation)"}, σ_j = ${fm(sj * 1e6, 1)} µs, noise at the ADC ${fm(sn * 1000, 1)} mV rms\n` +
+    `signal: rms ${fm(Math.sqrt(ps), 3)} V (a full-scale sine has 0.707 V)\n` +
+    `quantisation: theory Δ²/12 → ${bitsOn ? fm(10 * Math.log10(ps / pqT), 1) + " dB" : "–"};  6.02N+1.76 (full-scale sine) = ${bitsOn ? fm(6.02 * L.bits + 1.76, 1) + " dB" : "–"};  measured q-error ${bitsOn ? fm(10 * Math.log10(ps / Math.max(pq, 1e-30)), 1) + " dB" : "–"}\n` +
+    `jitter: theory ${sj > 0 ? fm(10 * Math.log10(ps / pj), 1) + " dB" : "–"}${sj > 0 && L.a1 > 0 ? "  (tone 1 alone: −20log(2π f₁ σ_j) = " + fm(-20 * Math.log10(2 * PI * Math.max(L.f1, 1) * sj), 1) + " dB)" : ""}\n` +
+    (pe < 1e-24 ? `total SNR: ∞ – ideal converter, nothing added (switch on bits, jitter or noise)` : `total SNR: measured ${fm(snr, 1)} dB, model ${fm(th, 1)} dB  →  ENOB = ${fm((snr - 1.76) / 6.02, 2)} bits`) +
+    (L.f2 > L.fs / 2 && L.a2 > 0 ? "\n(the alias of tone 2 is part of x[n] here: this section measures the ADC, not the aliasing)" : "");
+});
+
+// ============================================================= lab controls
+const redrawLab = () => { drawS2(); drawS3(); drawS4(); };
+const labRange = (id, key, fmtOut) => bindRange(id, () => { L[key] = +$(id).value; redrawLab(); }, fmtOut);
+labRange("l-f1", "f1", fF); labRange("l-a1", "a1", v => fm(v, 2)); labRange("l-f2", "f2", fF); labRange("l-a2", "a2", v => fm(v, 2));
+labRange("l-p2", "p2", v => v + "°"); labRange("l-m", "m", v => fm(v, 0)); labRange("l-ord", "ord", v => v + (v === 1 ? " (RC)" : ""));
+labRange("l-fc", "fcv", v => fF(fcOf(v))); labRange("l-nz", "nz", v => v + " mV"); labRange("l-bits", "bits", v => v > 16 ? "∞" : v + " bit");
+labRange("l-jit", "jit", v => fm(v / 10, 1) + " µs"); labRange("l-m4", "m4", v => fm(v, 0));
+const setFs = v => { L.fs = v; ["l-fs", "l-fs3"].forEach(id => { $(id).value = v; $(id + "-o").textContent = fF(v); }); redrawLab(); };
+bindRange("l-fs", () => setFs(+$("l-fs").value), fF); bindRange("l-fs3", () => setFs(+$("l-fs3").value), fF);
+const segFilt = bindSeg("l-filt", () => { L.filt = segFilt(); redrawLab(); }); L.filt = segFilt();
+const PRESETS = [
+  { fs: 10000, f1: 1000, a1: 0.55, f2: 8500, a2: 0.35, p2: 60, note: "Tone 2 at 8.5 kHz is above f_s/2 = 5 kHz and appears at 10 − 8.5 = 1.5 kHz, right next to tone 1." },
+  { fs: 16000, f1: 6500, a1: 0.5, f2: 10500, a2: 0.4, p2: 60, note: "Engine knock: the two resonance modes 6.5 and 10.5 kHz sampled at 16 kHz. The 10.5 kHz mode appears at 5.5 kHz – a knock detector at 6.5 kHz sees a second line 1 kHz away." },
+  { fs: 10000, f1: 1000, a1: 0.5, f2: 9000, a2: 0.5, p2: 60, note: "f₂ = f_s − f₁: the alias lands exactly on tone 1. Move φ₂ – the two add or cancel; amplitude measurements of tone 1 become meaningless." },
+  { fs: 10000, f1: 1000, a1: 0.55, f2: 3000, a2: 0.35, p2: 60, note: "Both tones below f_s/2: the samples describe the signal completely, the reconstruction matches the analog curve." },
+];
+const applyPre = i => { const p = PRESETS[i];
+  Object.assign(L, { f1: p.f1, a1: p.a1, f2: p.f2, a2: p.a2, p2: p.p2 });
+  [["l-f1", p.f1, fF], ["l-a1", p.a1, v => fm(v, 2)], ["l-f2", p.f2, fF], ["l-a2", p.a2, v => fm(v, 2)], ["l-p2", p.p2, v => v + "°"]].forEach(([id, v, f]) => { $(id).value = v; $(id + "-o").textContent = f(v); });
+  $("s2-pre-note").textContent = p.note; setFs(p.fs); };
+document.querySelectorAll("#s2-pre button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#s2-pre button").forEach(o => o.setAttribute("aria-pressed", o === b)); applyPre(+b.dataset.v); }));
+$("s2-pre-note").textContent = PRESETS[0].note;
+
+// ============================================================= boot
+const drawAll = () => { readColors(); renderers.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
+let rt = null; const later = () => { clearTimeout(rt); rt = setTimeout(drawAll, 80); };
+window.addEventListener("resize", later);
+new MutationObserver(later).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", later);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawAll);
+drawAll();
+})();
+</script>
+</body>
+</html>

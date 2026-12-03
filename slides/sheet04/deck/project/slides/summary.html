@@ -1,0 +1,12 @@
+<section id="summary" class="dark" data-transition="fade">
+<div class="head"><p class="eyebrow">Take-aways</p><h2>What to remember from Sheet 4</h2></div>
+<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:32px">
+<div class="card"><p class="tag">Sampling</p><p class="small">f<sub>s</sub> &gt; 2 f<sub>max</sub>; above f<sub>s</sub>/2 a tone folds back. Filter in analog, before the ADC.</p></div>
+<div class="card"><p class="tag">Quantisation</p><p class="small">Δ²/12, 6.02 N + 1.76 dB – valid for busy signals; unused range costs 20 dB per decade.</p></div>
+<div class="card"><p class="tag">Jitter</p><p class="small">−20 log(2π f σ<sub>j</sub>): for kHz signals the clock matters more than the bits.</p></div>
+<div class="card"><p class="tag">Code</p><p class="small">Timer + ISR for the instants, volatile flags, record-then-print, debug pins; heap and double sums on the ESP32.</p></div>
+</div>
+<p class="small">Deliverables: 4.1 derivations · 4.2 sketch, analyzer screenshot, quiet-window results · 4.3 SNR tables · 4.4 program, angle errors, correlation table and plots.</p>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>Wrap-up. Next sheet (5): aliasing measured on the real converters of the Uno and the ESP32, anti-aliasing filters and reconstruction.</aside>
+</section>

@@ -1,0 +1,17 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-03T10:00:00Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Sheet 4 – Sampling, ADCs and Timer-Driven Acquisition",
+"cover":"cover",
+"order":["cover","roadmap","twosteps","theorem","digfreq","aliasing","antialias","demo","sar","uno","esp32","compare","qnoise","procgain","jitter","jitterstat","record","timer","isr","analyzer","esp32c","measure","angle","angledomain","summary"],
+"sections":{
+ "s0":{"description":"What Sheet 4 is about and how the four exercises fit together","start":"cover"},
+ "s1":{"description":"Sampling theorem: analog vs digital frequency, aliasing, anti-aliasing filter","start":"twosteps"},
+ "s2":{"description":"The ADC hardware of the Arduino Uno and the ESP32","start":"sar"},
+ "s3":{"description":"Quantisation noise, processing gain and sampling jitter","start":"qnoise"},
+ "s4":{"description":"Programming concepts: record-then-print, Timer1 CTC, ISR rules, ESP32 as a C computer","start":"record"},
+ "s5":{"description":"Time domain vs crank-angle domain and the wrap-up","start":"angle"}},
+"faces":{
+ "space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap"},
+ "ibm-plex-sans":{"family":"IBM Plex Sans","href":"https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap"},
+ "ibm-plex-mono":{"family":"IBM Plex Mono","href":"https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap"},
+ "stix-two-text":{"family":"STIX Two Text","href":"https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap"}},
+"designSystems":[]}

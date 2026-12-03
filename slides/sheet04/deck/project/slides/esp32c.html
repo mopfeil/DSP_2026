@@ -1,0 +1,11 @@
+<section id="esp32c" data-transition="fade">
+<div class="head"><p class="eyebrow">Programming concept 5</p><h2>The ESP32 as a small C computer (4.3, 4.4)</h2></div>
+<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:32px">
+<div class="card"><p class="tag">Run once</p><p class="small">Everything happens in setup(); printf goes to the Serial Monitor; loop() stays empty. The last line is “done.”</p></div>
+<div class="card"><p class="tag">Heap, not static</p><p class="small">Static arrays share a small segment (≈ 75 KB usable): long arrays come from malloc() – and are checked for NULL.</p></div>
+<div class="card"><p class="tag">float vs double</p><p class="small">The FPU handles float only; double runs in software. Store samples as float or int16, sum in double.</p></div>
+<div class="card"><p class="tag">Reproducible noise</p><p class="small">A fixed-seed xorshift generator plus Box–Muller gives the same Gaussian jitter on every run and every machine.</p></div>
+</div>
+<div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
+<aside>These are the C idioms the students meet in sheet04_quant and sheet04_angle. A float running sum over 10^4 terms loses precision, so all sums are double. int16 with 0.1 mV per LSB halves the memory of the 25 000 ion-current samples in 4.4. Box–Muller: two uniform numbers u1, u2 give sqrt(−2 ln u1)·cos(2π u2) ~ N(0,1); urand never returns 0, so log is safe.</aside>
+</section>

@@ -35,6 +35,8 @@ git clone git@github-dsp2026:mopfeil/DSP_2026.git
 | `code/solutions/` | reference solutions (do not hand out) |
 | `slides/convolution/Faltung_LTI.html` | interactive companion page to Sheet 3 (German): impulse response, Fourier, convolution, measuring h; published at <https://claude.ai/artifact/EAoZ2MJx2TeUcwUd38kTHN> |
 | `slides/convolution/Convolution_LTI.html` | English version of the same page; published at <https://claude.ai/artifact/3ADB58EpkjEtfCXQhFWDUo> |
+| `slides/sheet04/deck/` | Sheet 4 slide deck (sampling, Uno/ESP32 ADCs, quantisation, jitter, programming concepts): source files of the Slides artifact <https://claude.ai/artifact/QU4LEXx3iyvai6WqZudcAj>; `gen.py` regenerates `project/slides/` |
+| `slides/sampling/Sampling_Explorer.html` | interactive companion page to Sheet 4: analog vs digital frequency, two-tone aliasing, anti-aliasing filter, quantisation and jitter; published at <https://claude.ai/artifact/FJiyMxxdDxBYvA3VmbRJsC> |
 | `tools/make_chips.sh` | regenerates the chips after changing `engine_signals.h` |
 | `tools/wokwi_mock/` | PC stand-in for the Wokwi chip API to test chips with gcc |
 
