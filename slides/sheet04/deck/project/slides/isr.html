@@ -2,7 +2,7 @@
 <div class="head"><p class="eyebrow">Programming concept 3</p><h2>ISRs: short, volatile and flag-based</h2></div>
 <div class="cols">
 <div class="col">
-<p class="code"><span class="k">volatile</span> uint16_t<br>&#160;&#160;adc_samples_with_tdc_flag[SAMPLES_PER_BLOCK];<br><span class="k">volatile</span> bool block_complete;<br><span class="k">volatile</span> uint8_t tdc_pulse_since_last_sample;<br><br><span class="k">void</span> remember_tdc_pulse() {<br>&#160;&#160;tdc_pulse_since_last_sample = 1; }<br><span class="c">// INT0: only set a flag</span><br><br>ISR(TIMER1_COMPA_vect) {<br>&#160;&#160;<span class="c">// debug pin, one sample, flag</span><br>}</p>
+<p class="code"><span class="k">volatile</span> uint16_t<br>&#160;&#160;adc_samples_with_tdc_flag[SAMPLES_PER_BLOCK];<br><span class="k">volatile</span> bool block_complete;<br><span class="k">volatile</span> uint8_t tdc_pulse_since_last_sample;<br><br><span class="c">// INT0: only set a flag</span><br><span class="k">void</span> remember_tdc_pulse() {<br>&#160;&#160;tdc_pulse_since_last_sample = 1; }<br><br>ISR(TIMER1_COMPA_vect) { <span class="c">/* 1 sample */</span> }</p>
 </div>
 <div class="col">
 <div class="step"><p class="badge">1</p><p class="small"><b>volatile</b>: the variable changes outside the normal flow – the compiler must re-read it from RAM every time.</p></div>

@@ -446,7 +446,7 @@ slide("record", head("Programming concept 1", "Record first, print afterwards") 
 <p class="small">So 4.2 records a block of 400 samples into RAM (800 bytes of the Uno’s 2 KB), stops the timer, and prints at leisure.</p>
 </div>
 <div class="col">
-<p class="code"><span class="c">// loop(): one block per call</span><br>number_of_samples_recorded = 0;<br>block_complete = false;<br>start_timer1_sampling_clock(); <span class="c">// ISR fills the buffer</span><br><span class="k">while</span> (!block_complete) { } &#160;<span class="c">// CPU just waits</span><br><span class="c">// timer stopped: print 400 lines</span><br><span class="k">for</span> (sample_index = 0;<br>&#160;&#160;&#160;&#160;&#160;sample_index &lt; SAMPLES_PER_BLOCK; sample_index++) …</p>
+<p class="code"><span class="c">// loop(): one block per call</span><br>number_of_samples_recorded = 0;<br>block_complete = false;<br><span class="c">// the ISR fills the buffer, the CPU waits</span><br>start_timer1_sampling_clock();<br><span class="k">while</span> (!block_complete) { }<br><span class="c">// timer stopped: print 400 lines</span><br><span class="k">for</span> (sample_index = 0;<br>&#160;&#160;&#160;&#160;&#160;sample_index &lt; SAMPLES_PER_BLOCK;<br>&#160;&#160;&#160;&#160;&#160;sample_index++) …</p>
 </div></div>''',
 "A classic pattern for fast signals on small microcontrollers: the real-time part (sampling) must never wait for the slow part (communication). 10 bits per character at 115200 baud (start + 8 data + stop). The TDC flag is packed into bit 15 of each sample because a 10-bit code leaves 6 bits free – no second array needed.")
 
@@ -468,7 +468,7 @@ slide("timer", head("Programming concept 2", "Timer1 in CTC mode is the sampling
 slide("isr", head("Programming concept 3", "ISRs: short, volatile and flag-based") + '''
 <div class="cols">
 <div class="col">
-<p class="code"><span class="k">volatile</span> uint16_t<br>&#160;&#160;adc_samples_with_tdc_flag[SAMPLES_PER_BLOCK];<br><span class="k">volatile</span> bool block_complete;<br><span class="k">volatile</span> uint8_t tdc_pulse_since_last_sample;<br><br><span class="k">void</span> remember_tdc_pulse() {<br>&#160;&#160;tdc_pulse_since_last_sample = 1; }<br><span class="c">// INT0: only set a flag</span><br><br>ISR(TIMER1_COMPA_vect) {<br>&#160;&#160;<span class="c">// debug pin, one sample, flag</span><br>}</p>
+<p class="code"><span class="k">volatile</span> uint16_t<br>&#160;&#160;adc_samples_with_tdc_flag[SAMPLES_PER_BLOCK];<br><span class="k">volatile</span> bool block_complete;<br><span class="k">volatile</span> uint8_t tdc_pulse_since_last_sample;<br><br><span class="c">// INT0: only set a flag</span><br><span class="k">void</span> remember_tdc_pulse() {<br>&#160;&#160;tdc_pulse_since_last_sample = 1; }<br><br>ISR(TIMER1_COMPA_vect) { <span class="c">/* 1 sample */</span> }</p>
 </div>
 <div class="col">
 <div class="step"><p class="badge">1</p><p class="small"><b>volatile</b>: the variable changes outside the normal flow – the compiler must re-read it from RAM every time.</p></div>
