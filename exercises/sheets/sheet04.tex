@@ -141,7 +141,7 @@ toggles at every sample (logic analyzer D0), pin 9 is HIGH while the ISR runs
 (D1), the chip's \texttt{TDC} output (pin 2, INT0) marks combustion TDCs.
 \begin{tasks}
   \item Timer1 runs in CTC mode with prescaler 8. Compute the compare value
-    \texttt{OCR1A} for \SI{5}{kHz} and complete \texttt{timer1\_start()}. What
+    \texttt{OCR1A} for \SI{5}{kHz} and complete \texttt{start\_timer1\_sampling\_clock()}. What
     is the lowest sampling rate possible with this prescaler?
   \item Complete the ISR. Record about \SI{0.1}{s} with the logic analyzer
     and determine from the VCD file (i) the sampling period (D0) and (ii) the
@@ -170,7 +170,7 @@ a) Timer clock $f_\mathrm{T}=\SI{16}{MHz}/8=\SI{2}{MHz}$; the period is
 $(\texttt{OCR1A}+1)/f_\mathrm{T}$, so $\texttt{OCR1A}=2\cdot10^6/5000-1=399$.
 The 16-bit register allows at most $65536/f_\mathrm{T}=\SI{32.8}{ms}$, i.e.\
 $f_{s,\min}=\SI{30.5}{Hz}$ (prescaler 64/256/1024 for slower rates).
-\inputcode[firstline=139,lastline=261]{solutions/wokwi/sheet04_adc/sketch.ino}
+\inputcode[firstline=53,lastline=84]{solutions/wokwi/sheet04_adc/sketch.ino}
 
 b) D0 changes level every \SI{200}{\micro s} (square wave with period
 \SI{400}{\micro s}). The D1 pulses last about \SI{110}{\micro s}: the
@@ -223,9 +223,9 @@ $f_0=\SI{1234.5}{Hz}$ at $f_s=\SI{50}{kHz}$ ($10^4$ samples; $f_0/f_s$ is not
 a simple fraction, so the error is not periodic). The full-scale range is
 $[-1,1)$.
 \begin{tasks}
-  \item Implement the function \texttt{quantise()}, a mid-tread quantiser
+  \item Implement the function \texttt{quantise\_ideal\_adc()}, a mid-tread quantiser
     with $N$ bits: rounding to the nearest step and clipping to the codes
-    $q=-2^{N-1},\dots,2^{N-1}-1$. Implement \texttt{snr\_db()}. Measure the SNR for $N=4\dots16$ at full scale and
+    $q=-2^{N-1},\dots,2^{N-1}-1$. Implement \texttt{measure\_snr\_db()}. Measure the SNR for $N=4\dots16$ at full scale and
     compare with $6.02N+1.76$\,dB. For which $N$ does the formula fail, and
     why?
   \item Repeat with an amplitude of 0.1 (\SI{-20}{dBFS}).
@@ -240,8 +240,9 @@ $[-1,1)$.
 \end{exercise}
 
 \begin{solution}
-\inputcode[firstline=145,lastline=190]{solutions/wokwi/sheet04_quant/sketch.ino}
-Jittered sample: \lstinline|y[n] = A*sin(2*M_PI*f*(t + sj*grand()) + 0.3);|
+\inputcode[firstline=64,lastline=90]{solutions/wokwi/sheet04_quant/sketch.ino}
+Jittered sample:
+\inputcode[firstline=119,lastline=120]{solutions/wokwi/sheet04_quant/sketch.ino}
 
 a/b) Program output (SNR in dB, $10^4$ samples):
 \begin{center}\small
@@ -300,7 +301,7 @@ fixed ADC clock.
 \begin{exercise}{Time domain vs.\ crank-angle domain}{\Wokwi}
 In the ESP32 program \codefile{wokwi\_vscode/sheet04\_angle/} the virtual
 engine accelerates from \SI{1500}{rpm} to \SI{4500}{rpm} within \SI{0.5}{s}
-(\texttt{e.rpm} is changed during the simulation). The ion-current signal is
+(\texttt{engine.rpm} is changed during the simulation). The ion-current signal is
 sampled at $f_s=\SI{50}{kHz}$; the rising crank edges are time-stamped with a
 resolution of \SI{2}{\micro s} (``input capture'' as in a real ECU: the time
 stamp is the first timer tick at or after the edge), and the cam level is
@@ -313,9 +314,9 @@ latched at every edge.
   \item Resample the signal onto the grid $\theta_m=\theta_0+m\cdot\SI{0.5}{\degree}$:
     for every $\theta_m$ interpolate the time $t(\theta_m)$ linearly between
     the two neighbouring edges, then the signal value $x(t(\theta_m))$
-    linearly between two time samples (function \texttt{x\_at()}). The
+    linearly between two time samples (function \texttt{signal\_value\_at\_time()}). The
     program compares the grid with the true model angle: report the maximum
-    and rms angle error and explain its size. Change \texttt{DT\_CAP} to
+    and rms angle error and explain its size. Change \texttt{CAPTURE\_TIMER\_TICK\_S} to
     \texttt{20e-6} (edges only known at the sample instants), rebuild and
     compare.
   \item The program correlates every engine cycle with the first one,
@@ -336,8 +337,8 @@ latched at every edge.
 
 \begin{solution}
 a/b) Key part of the solution:
-\inputcode[firstline=141,lastline=149]{solutions/wokwi/sheet04_angle/sketch.ino}
-\inputcode[firstline=367,lastline=434]{solutions/wokwi/sheet04_angle/sketch.ino}
+\inputcode[firstline=64,lastline=73]{solutions/wokwi/sheet04_angle/sketch.ino}
+\inputcode[firstline=229,lastline=273]{solutions/wokwi/sheet04_angle/sketch.ino}
 Output: 1449 crank edges, first reference edge \#57 at $t=\SI{37.23}{ms}$
 (angle \SI{360}{\degree}, cam LOW), 17245 grid points. Angle error of the grid:
 max \SI{0.054}{\degree}, rms \SI{0.023}{\degree}. The error is caused by the
@@ -346,7 +347,7 @@ late, i.e.\ $\omega\,\Delta t_\mathrm{cap}=27000\,\si{\degree/s}\cdot\SI{2}{\mic
 at \SI{4500}{rpm} -- exactly the maximum found. The linear interpolation
 between edges (constant speed over \SI{6}{\degree}) is not the limit: the 1\,\%
 second-order speed ripple changes $\omega$ by only $\approx0.2\,\%$ over a
-tooth. With \texttt{DT\_CAP 20e-6}: max \SI{0.522}{\degree}, rms
+tooth. With \texttt{CAPTURE\_TIMER\_TICK\_S 20e-6}: max \SI{0.522}{\degree}, rms
 \SI{0.224}{\degree} (and \SI{0.027}{\degree}/\SI{0.011}{\degree} for
 \SI{1}{\micro s}): the error scales linearly with the capture resolution.
 This is why ECUs time-stamp crank edges with a hardware capture unit instead

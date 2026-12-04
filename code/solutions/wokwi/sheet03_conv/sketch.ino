@@ -1,222 +1,220 @@
 /*
  * Sheet 3, Exercise 3.2 -- convolution engine (REFERENCE SOLUTION)
  *
- * ESP32 used as a plain C computer: no circuit, the program runs once in
- * setup() and prints its results (and ASCII plots) to the Serial Monitor.
- * Why the ESP32 and not the Uno: 320 KB RAM instead of 2 KB, and "double"
- * is a real 64-bit double (on the Uno double = float).
- * (asciiplot.h in the same folder)
- *
- * (a) linear convolution y = x * h, check with the example of Ex. 3.1
- * (b) commutativity, associativity, distributivity, numerically
- * (c) exponential smoother: recursion vs. convolution with truncated h
- * (d) cascade of two moving averages = triangular impulse response
- *
- * ---------------------------------------------------------------------
- * How the program is organised (top to bottom)
- * ---------------------------------------------------------------------
- *   conv()          the convolution routine, used by ALL parts   <- (a)
- *   helpers         random numbers, max. deviation, printing
- *   exp_smooth()    the recursive smoother                        <- (c)
- *   run()           the experiments (a)..(d)                      <- (c)
- *   setup()/loop()  Arduino entry points
- *
- * ---------------------------------------------------------------------
- * Solution map
- * ---------------------------------------------------------------------
- *  (a) conv(): double loop with the index limits computed per n.
+ * ESP32 as a plain C computer (no circuit): runs once in setup() and prints
+ * to the Serial Monitor. ESP32 instead of Uno: enough RAM and a real 64-bit
+ * double. Solution map:
+ *  (a) convolve(): double loop, index limits computed once per output sample.
  *  (b) no code: the tests are ready (deviations of a few 1e-15).
- *  (c) exp_smooth(): the recursion; run(), block (c): h[n] = (1-a) a^n.
+ *  (c) exponential_smoother_recursive(); in (c) h[n] = (1-a) a^n.
  *  (d) no code: triangle of length 15, centroid 7 = 2 x 3.5.
  */
-#include <stdio.h>           /* printf -> Serial Monitor on the ESP32     */
-#include <stdlib.h>          /* general C library (kept for portability)  */
-#include <math.h>            /* fabs, pow                                 */
-#include "asciiplot.h"       /* ap_size, ap_stem, ap_plot2: text plots    */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include "asciiplot.h"
 
-#define MAXN 1200          /* long sequences: 1000 + 160 - 1 samples   */
-                           /* (part (c): 1000 inputs, h up to L = 160)  */
-#define MAXH 256           /* short sequences (h, g, intermediate results) */
+#define MAX_LONG_SEQUENCE_LENGTH 1200   /* part (c): 1000 + 160 - 1 samples */
+#define MAX_SHORT_SEQUENCE_LENGTH 256
 
-/* ---- (a) y[n] = sum_k x[k] h[n-k],  n = 0 .. nx+nh-2 ------------------ */
-/* Why a function: the same routine is used for every experiment, so a
-   single correct implementation is tested many times (by (a) against the
-   hand result of Ex. 3.1, by (b) against itself).
-   Interface: x has nx samples, h has nh samples, both start at index 0;
-   the caller provides y with room for nx+nh-1 samples; the return value
-   is that output length (so the caller does not have to compute it).   */
-static int conv(const double *x, int nx, const double *h, int nh, double *y)
+/* Full linear convolution; returns the output length. One routine for all
+   experiments, so (a) and (b) test the same code. */
+static int convolve(const double *input_signal, int input_length,
+                    const double *impulse_response, int impulse_response_length,
+                    double *output_signal)
 {
-    int n, k, ny = nx + nh - 1;   /* full linear convolution: nx+nh-1 outputs */
-    for (n = 0; n < ny; n++) {
-        /* valid k: 0 <= k <= nx-1 (x exists) and 0 <= n-k <= nh-1
-           (h exists), i.e. max(0, n-nh+1) <= k <= min(n, nx-1). Computed
-           once per n: no test in the inner loop, no out-of-range read.  */
-        int k0 = n - nh + 1 > 0 ? n - nh + 1 : 0;    /* h index n-k < nh  */
-        int k1 = n < nx - 1 ? n : nx - 1;            /* x index k < nx    */
-        double s = 0.0;                              /* sum in a local    */
-        for (k = k0; k <= k1; k++) s += x[k] * h[n - k];   /* the sum   */
-        y[n] = s;                                    /* store once        */
+    int output_index, k,
+        output_length = input_length + impulse_response_length - 1;
+    for (output_index = 0; output_index < output_length; output_index++) {
+        /* both input_signal[k] and impulse_response[output_index - k] must
+           exist; limits once per output sample, C does not check bounds */
+        int first_valid_k = output_index - impulse_response_length + 1 > 0
+                          ? output_index - impulse_response_length + 1 : 0;
+        int last_valid_k = output_index < input_length - 1
+                         ? output_index : input_length - 1;
+        double sum_of_products = 0.0;
+        for (k = first_valid_k; k <= last_valid_k; k++)
+            sum_of_products += input_signal[k] * impulse_response[output_index - k];
+        output_signal[output_index] = sum_of_products;
     }
-    return ny;
+    return output_length;
 }
 
-/* ---- helpers --------------------------------------------------------- */
-/* Own random generator (linear congruential) instead of rand(): the same
-   "random" test sequences in every run -> reproducible numbers.        */
-static unsigned rng = 4711u;                      /* state = fixed seed   */
-static double urand(void)                         /* uniform in [-1, 1)   */
+/* Own LCG instead of rand(): the same test data in every run. */
+static unsigned random_generator_state = 4711u;
+static double uniform_random_minus1_to_1(void)
 {
-    rng = rng * 1103515245u + 12345u;             /* LCG step, mod 2^32   */
-    return (rng >> 1) / 1073741824.0 - 1.0;       /* 31 random bits */
+    random_generator_state = random_generator_state * 1103515245u + 12345u;
+    return (random_generator_state >> 1) / 1073741824.0 - 1.0;
 }
 
-/* max |a[i] - b[i]|: one number that says how far two results differ */
-static double maxdiff(const double *a, const double *b, int n)
+static double max_absolute_difference(const double *first_sequence,
+                                      const double *second_sequence, int length)
 {
-    double m = 0.0;
+    double largest_difference = 0.0;
     int i;
-    for (i = 0; i < n; i++) if (fabs(a[i] - b[i]) > m) m = fabs(a[i] - b[i]);
-    return m;
+    for (i = 0; i < length; i++)
+        if (fabs(first_sequence[i] - second_sequence[i]) > largest_difference)
+            largest_difference = fabs(first_sequence[i] - second_sequence[i]);
+    return largest_difference;
 }
 
-/* print "name = v0 v1 v2 ..." on one line (%g: short, no trailing zeros) */
-static void print_seq(const char *name, const double *v, int n)
+static void print_sequence(const char *label, const double *values, int length)
 {
     int i;
-    printf("%s =", name);
-    for (i = 0; i < n; i++) printf(" %g", v[i]);
+    printf("%s =", label);
+    for (i = 0; i < length; i++) printf(" %g", values[i]);
     printf("\n");
 }
 
-/* ---- (c) recursive exponential smoother y[n] = a y[n-1] + (1-a) x[n] -- */
-/* The IIR form: one state variable instead of a long impulse response.
-   Processes a whole array at once (offline), unlike the streaming
-   ema_step() of Ex. 3.1 -- the arithmetic is the same.                 */
-static void exp_smooth(const double *x, int n, double a, double *y)
+/* y[n] = a y[n-1] + (1-a) x[n], at rest (y[-1] = 0): the IIR form needs
+   one state variable instead of a long impulse response. */
+static void exponential_smoother_recursive(const double *input_signal, int length,
+                                           double smoothing_coefficient,
+                                           double *output_signal)
 {
     int i;
-    double s = 0.0;                       /* initially at rest */
-                                          /* (s = y[n-1], y[-1] = 0)      */
-    for (i = 0; i < n; i++) {
-        s = a * s + (1.0 - a) * x[i];     /* the difference equation      */
-        y[i] = s;
+    double smoother_state = 0.0;
+    for (i = 0; i < length; i++) {
+        smoother_state = smoothing_coefficient * smoother_state
+                       + (1.0 - smoothing_coefficient) * input_signal[i];
+        output_signal[i] = smoother_state;
     }
 }
 
-/* ---- run(): the experiments ------------------------------------------------ */
-static void run(void)
+static void run_all_experiments(void)
 {
-    /* static RAM of the ESP32 is limited (~100 KB): only x, y1, y2 are long */
-    /* (static, not local: 3 x 1200 doubles = 29 KB would overflow the
-       8 KB stack of the Arduino loop task)                               */
-    static double x[MAXN], y1[MAXN], y2[MAXN];
-    static double h[MAXH], g[MAXH], t1[MAXH], t2[MAXH], xh[MAXH];
-    int i, n, L;
+    /* static, not local: 3 x 1200 doubles would overflow the 8 KB stack
+       of the Arduino loop task */
+    static double input_signal[MAX_LONG_SEQUENCE_LENGTH],
+                  first_result[MAX_LONG_SEQUENCE_LENGTH],
+                  second_result[MAX_LONG_SEQUENCE_LENGTH];
+    static double impulse_response[MAX_SHORT_SEQUENCE_LENGTH],
+                  other_impulse_response[MAX_SHORT_SEQUENCE_LENGTH],
+                  first_intermediate[MAX_SHORT_SEQUENCE_LENGTH],
+                  second_intermediate[MAX_SHORT_SEQUENCE_LENGTH],
+                  impulse_response_sum[MAX_SHORT_SEQUENCE_LENGTH];
+    int i, output_length, truncation_length;
 
-    /* (a) example of Exercise 3.1 a) */
-    /* Small known case first: if this does not match the table of Ex. 3.1,
-       nothing else can be trusted.                                       */
+    /* (a) example of Ex. 3.1 a): small known case first */
     {
-        double xe[4] = { 1, 2, 0, -1 }, he[3] = { 1, -1, 0.5 }, ye[6];
-        n = conv(xe, 4, he, 3, ye);               /* n = 4 + 3 - 1 = 6    */
+        double example_input[4] = { 1, 2, 0, -1 },
+               example_impulse_response[3] = { 1, -1, 0.5 },
+               example_output[6];
+        output_length = convolve(example_input, 4, example_impulse_response, 3,
+                                 example_output);
         printf("(a) x * h for the example of Ex. 3.1:\n");
-        print_seq("    x", xe, 4); print_seq("    h", he, 3); print_seq("    y", ye, n);
+        print_sequence("    x", example_input, 4);
+        print_sequence("    h", example_impulse_response, 3);
+        print_sequence("    y", example_output, output_length);
     }
 
-    /* (b) algebraic properties with random sequences */
-    /* Random test data: no special structure that could hide an index
-       error (with "nice" numbers like 1, 2, 0.5 the results are exact
-       and a rounding test would prove nothing).                         */
-    for (i = 0; i < 200; i++) x[i] = urand();     /* x: 200 samples       */
-    for (i = 0; i < 50; i++)  h[i] = urand();     /* h:  50 samples       */
-    for (i = 0; i < 30; i++)  g[i] = urand();     /* g:  30 samples       */
-    /* commutativity: x*h and h*x, length 200+50-1 = 249                  */
-    conv(x, 200, h, 50, y1);  conv(h, 50, x, 200, y2);
+    /* (b) random data: "nice" numbers give exact results and prove nothing */
+    for (i = 0; i < 200; i++) input_signal[i] = uniform_random_minus1_to_1();
+    for (i = 0; i < 50; i++)  impulse_response[i] = uniform_random_minus1_to_1();
+    for (i = 0; i < 30; i++)  other_impulse_response[i] = uniform_random_minus1_to_1();
+    convolve(input_signal, 200, impulse_response, 50, first_result);
+    convolve(impulse_response, 50, input_signal, 200, second_result);
     printf("\n(b) commutativity   max|x*h - h*x|             = %.2e\n",
-           maxdiff(y1, y2, 249));
-    /* associativity: two different orders of the same three-fold
-       convolution, length 200+50+30-2 = 278 (t1, t2: intermediate results) */
-    conv(x, 200, h, 50, t1);  conv(t1, 249, g, 30, y1);        /* (x*h)*g */
-    conv(h, 50, g, 30, t2);   conv(x, 200, t2, 79, y2);        /* x*(h*g) */
+           max_absolute_difference(first_result, second_result, 249));
+    convolve(input_signal, 200, impulse_response, 50, first_intermediate);
+    convolve(first_intermediate, 249, other_impulse_response, 30, first_result);
+    convolve(impulse_response, 50, other_impulse_response, 30, second_intermediate);
+    convolve(input_signal, 200, second_intermediate, 79, second_result);
     printf("    associativity   max|(x*h)*g - x*(h*g)|     = %.2e\n",
-           maxdiff(y1, y2, 278));
-    /* distributivity: h + g needs equal lengths -> g is padded with zeros
-       to 50 samples; likewise x*g (229 samples) is padded to 249         */
-    for (i = 0; i < 50; i++) xh[i] = h[i] + (i < 30 ? g[i] : 0.0);  /* h+g */
-    conv(x, 200, xh, 50, y1);                                  /* x*(h+g) */
-    conv(x, 200, h, 50, t1);  conv(x, 200, g, 30, t2);         /* x*h, x*g */
-    for (i = 0; i < 249; i++) y2[i] = t1[i] + (i < 229 ? t2[i] : 0.0);
+           max_absolute_difference(first_result, second_result, 278));
+    /* sums need equal lengths: shorter sequences are padded with zeros */
+    for (i = 0; i < 50; i++)
+        impulse_response_sum[i] = impulse_response[i]
+                                + (i < 30 ? other_impulse_response[i] : 0.0);
+    convolve(input_signal, 200, impulse_response_sum, 50, first_result);
+    convolve(input_signal, 200, impulse_response, 50, first_intermediate);
+    convolve(input_signal, 200, other_impulse_response, 30, second_intermediate);
+    for (i = 0; i < 249; i++)
+        second_result[i] = first_intermediate[i]
+                         + (i < 229 ? second_intermediate[i] : 0.0);
     printf("    distributivity  max|x*(h+g) - (x*h + x*g)| = %.2e\n",
-           maxdiff(y1, y2, 249));
+           max_absolute_difference(first_result, second_result, 249));
 
-    /* (c) exponential smoother: recursion vs. truncated convolution */
-    /* The IIR filter has an infinitely long h. A convolution can only use
-       L samples of it -- how large must L be, and what does it cost?     */
+    /* (c) recursion vs. convolution with the impulse response truncated
+       to truncation_length samples */
     {
-        double a = 0.9;                           /* EMA coefficient      */
-        int nx = 1000;                            /* input length         */
-        /* test input: step at n = 100 plus uniform noise of +-0.2        */
-        for (i = 0; i < nx; i++) x[i] = (i >= 100 ? 1.0 : 0.0) + 0.2 * urand();
-        exp_smooth(x, nx, a, y1);                 /* reference: recursion */
-        printf("\n(c) exponential smoother a = %.2f, %d samples\n", a, nx);
+        double smoothing_coefficient = 0.9;
+        int input_length = 1000;
+        /* step at n = 100 plus noise of +-0.2 */
+        for (i = 0; i < input_length; i++)
+            input_signal[i] = (i >= 100 ? 1.0 : 0.0) + 0.2 * uniform_random_minus1_to_1();
+        exponential_smoother_recursive(input_signal, input_length,
+                                       smoothing_coefficient, first_result);
+        printf("\n(c) exponential smoother a = %.2f, %d samples\n",
+               smoothing_coefficient, input_length);
         printf("      L   max|recursive - conv|   a^L      mult./sample\n");
-        for (L = 10; L <= 160; L *= 2) {          /* L = 10, 20, 40, 80, 160 */
-            /* impulse response of the smoother, h[n] = (1-a) a^n
-               (Ex. 3.1 b), truncated to n < L: the missing tail sums to
-               a^L, hence the error ~ a^L                                 */
-            for (i = 0; i < L; i++) h[i] = (1.0 - a) * pow(a, i);
-            conv(x, nx, h, L, y2);                /* FIR approximation    */
-            /* compare: the error should follow a^L (the missing tail)   */
+        for (truncation_length = 10; truncation_length <= 160; truncation_length *= 2) {
+            /* solution: h[n] = (1-a) a^n */
+            for (i = 0; i < truncation_length; i++)
+                impulse_response[i] = (1.0 - smoothing_coefficient)
+                                    * pow(smoothing_coefficient, i);
+            convolve(input_signal, input_length, impulse_response,
+                     truncation_length, second_result);
             printf("    %3d   %.3e           %.3e   %d (recursion: 2)\n",
-                   L, maxdiff(y1, y2, nx), pow(a, L), L);
+                   truncation_length,
+                   max_absolute_difference(first_result, second_result, input_length),
+                   pow(smoothing_coefficient, truncation_length), truncation_length);
         }
-        /* step response check: s[n] = 1 - a^(n+1) */
-        /* (the closed form of Ex. 3.1 b), now tested against the recursion) */
-        for (i = 0; i < 60; i++) x[i] = 1.0;      /* unit step            */
-        exp_smooth(x, 60, a, y1);                 /* recursion            */
-        for (i = 0; i < 60; i++) y2[i] = 1.0 - pow(a, i + 1);  /* formula */
+        /* step response vs. the closed form of Ex. 3.1 b) */
+        for (i = 0; i < 60; i++) input_signal[i] = 1.0;
+        exponential_smoother_recursive(input_signal, 60, smoothing_coefficient,
+                                       first_result);
+        for (i = 0; i < 60; i++)
+            second_result[i] = 1.0 - pow(smoothing_coefficient, i + 1);
         printf("    step response vs. 1 - a^(n+1): max deviation %.2e\n",
-               maxdiff(y1, y2, 60));
+               max_absolute_difference(first_result, second_result, 60));
     }
 
-    /* (d) cascade of two 8-point moving averages */
-    /* Two filters in series = one filter with h1 * h2 (associativity).
-       The cascade of two MAs is the simplest "better" smoother.          */
+    /* (d) cascade of two 8-point moving averages = one filter h * h */
     {
-        int N = 8;
-        for (i = 0; i < N; i++) h[i] = 1.0 / N;   /* h of MA8: rectangle  */
-        n = conv(h, N, h, N, g);                     /* h * h */
-        /* times 64 = 1/(1/8)^2: shows the integer pattern of the result */
-        printf("\n(d) h_MA8 * h_MA8 (length %d), times 64:", n);
-        for (i = 0; i < n; i++) printf(" %g", 64.0 * g[i]);
+        int moving_average_length = 8;
+        for (i = 0; i < moving_average_length; i++)
+            impulse_response[i] = 1.0 / moving_average_length;
+        output_length = convolve(impulse_response, moving_average_length,
+                                 impulse_response, moving_average_length,
+                                 other_impulse_response);
+        /* times 64 = 1/(1/8)^2 shows the integer pattern */
+        printf("\n(d) h_MA8 * h_MA8 (length %d), times 64:", output_length);
+        for (i = 0; i < output_length; i++)
+            printf(" %g", 64.0 * other_impulse_response[i]);
         printf("\n");
-        ap_size(60, 10);                          /* plot size 60 x 10    */
-        ap_stem(g, n, "(d) impulse response of two cascaded 8-point MAs");
-        /* step responses: one MA vs. cascade */
-        for (i = 0; i < 40; i++) x[i] = i >= 5 ? 1.0 : 0.0;  /* step at n=5 */
-        conv(x, 40, h, N, y1);                    /* one MA8 (first 40)   */
-        conv(x, 40, g, n, y2);                    /* cascade (first 40)   */
+        ap_size(60, 10);
+        ap_stem(other_impulse_response, output_length,
+                "(d) impulse response of two cascaded 8-point MAs");
+        for (i = 0; i < 40; i++) input_signal[i] = i >= 5 ? 1.0 : 0.0;
+        convolve(input_signal, 40, impulse_response, moving_average_length,
+                 first_result);
+        convolve(input_signal, 40, other_impulse_response, output_length,
+                 second_result);
         ap_size(60, 12);
-        ap_plot2(y1, y2, 40, "(d) step response: one MA8 (*), cascade (o)");
-        /* sum (DC gain) and centroid (mean delay D = sum n g / sum g)    */
+        ap_plot2(first_result, second_result, 40,
+                 "(d) step response: one MA8 (*), cascade (o)");
         {
-            double s = 0.0, c = 0.0;
-            for (i = 0; i < n; i++) { s += g[i]; c += i * g[i]; }
+            double dc_gain = 0.0, first_moment = 0.0;
+            for (i = 0; i < output_length; i++) {
+                dc_gain += other_impulse_response[i];
+                first_moment += i * other_impulse_response[i];
+            }
             printf("    sum of h*h = %.6f, centroid = %.2f samples "
-                   "(one MA8: %.2f)\n", s, c / s, (N - 1) / 2.0);
+                   "(one MA8: %.2f)\n", dc_gain, first_moment / dc_gain,
+                   (moving_average_length - 1) / 2.0);
         }
     }
 }
 
-/* ---- Arduino entry points ----------------------------------------------------
-   The whole program runs ONCE in setup(); loop() stays empty.            */
+/* the whole program runs once in setup() */
 void setup()
 {
-    Serial.begin(115200);    /* open the Serial Monitor connection        */
-    delay(100);              /* let the UART settle                       */
-    run();                   /* the experiments                           */
-    printf("\ndone.\n");     /* end marker                                */
+    Serial.begin(115200);
+    delay(100);
+    run_all_experiments();
+    printf("\ndone.\n");
 }
 
-void loop() {}               /* nothing to do afterwards                  */
+void loop() {}

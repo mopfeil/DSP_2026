@@ -1,418 +1,411 @@
 /*
- * Sheet 3, Exercise 3.3 a) -- smoothing the per-tooth engine speed,
+ * Sheet 3, Exercise 3.3 a) + d) -- smoothing the per-tooth engine speed,
  * offline prediction (REFERENCE SOLUTION)
  *
- * ESP32 used as a plain C computer: no circuit, the program runs once in
- * setup() and prints its results (and ASCII plots) to the Serial Monitor.
- * (engine_signals.h and asciiplot.h in the same folder)
+ * ESP32 as a plain C computer (no circuit): runs once in setup() and prints
+ * results and ASCII plots to the Serial Monitor. Same processing as the
+ * real-time sketch sheet03_rpmfilter, but the TRUE speed of the simulated
+ * engine is known, so every filter can be compared with it in numbers.
+ * Crank edges are time-stamped on a 0.5 us grid (Timer1 of the Uno, Ex. 1.3).
+ * Printed blocks: (b) const, (c) step, (d) ramp = Ex. 3.3 a); (e) = Ex. 3.3 d).
  *
- * The rising crank edges of the virtual engine are time-stamped with
- * 0.5 us resolution (Timer1 of the Uno, as in Exercise 1.3). From the
- * tooth periods a per-tooth speed sequence r[k] is formed (three ways
- * of handling the gap) and smoothed with
- *   - a moving average over N samples        (FIR, LTI)
- *   - an exponential smoother, alpha         (IIR, LTI)
- * Scenarios: constant speed, speed step, speed ramp, and the design
- * case of (e): 5000 rpm/s through 1000 rpm -- MA/EMA in the tooth domain,
- * MA with an LTI lag compensation, and the segment-time speed of an ECU
- * with a prediction in the time domain.
- *
- * The sample arrays are float to fit into the RAM of the ESP32; sums
- * and statistics are computed in double. The whole run takes a while
- * in the simulator (about 5 simulated seconds of engine time).
- *
- * ---------------------------------------------------------------------
- * Why "offline": the same processing as the real-time sketch
- * sheet03_rpmfilter, but with a simulated engine whose TRUE speed is
- * known (rt[]). So every filter output can be compared with the truth
- * in numbers -- the prediction for what you will see in real time.
- * ---------------------------------------------------------------------
- * How the program is organised (top to bottom)
- * ---------------------------------------------------------------------
- *   profile()          true speed over time for the 4 scenarios
- *   make_speed()       engine -> edges -> r[k], rt[k], isgap[k]   <- (a)
- *   moving_average()   MA_N, running sum                          <- (a)
- *   exp_smoother()     EMA                                        <- (a)
- *   lag_compensate()   (e) ready: 1.5 y[k] - 0.5 y[k-N]
- *   segment_speed()    (e) speed from the time of N teeth         <- (e)
- *   predict()          (e) extrapolation by half a segment        <- (e)
- *   plot2f(), stat_*() evaluation: statistics against the truth rt[]
- *   run()              the scenarios (b) const, (c) step, (d) ramp, (e)
- *
- * Note on the labels: the printed blocks (b), (c), (d), (e) are the
- * scenarios; in the exercise sheet, 3.3 a) asks for (b)-(d) and 3.3 d)
- * for (e). The letters in the solution map below refer to these parts.
- * ---------------------------------------------------------------------
  * Solution map
- * ---------------------------------------------------------------------
- *  (a) make_speed(): v = 1/(T TICK) rpm; gap: x3 and rep = 3.
- *  (b) moving_average() and exp_smoother(), pre-loaded with x[0].
+ *  (a) simulate_per_tooth_speed(): speed = 1/(T TICK) rpm; gap: x3, 3 samples.
+ *  (b) moving_average() and exp_smoother(), pre-loaded with the first input.
  *  (e) segment_speed(): running sum of the sample DURATIONS 1/x;
  *      predict(): extrapolation by T_seg/2 in time.
  */
-#include <stdio.h>           /* printf -> Serial Monitor, sprintf          */
-#include <stdlib.h>          /* malloc                                     */
-#include <math.h>            /* fmod, floor, fabs, sqrt                    */
-#include "engine_signals.h"  /* the virtual engine (same model as the chip) */
-#include "asciiplot.h"       /* text plots                                 */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include "engine_signals.h"
+#include "asciiplot.h"
 
-#define TICK   0.5e-6        /* s, timer resolution                         */
-#define MAXS   6000          /* max. number of speed samples                */
-#define GAP_NAIVE  0         /* gap period used like a normal tooth period  */
-#define GAP_ONE    1         /* one sample 3/T_gap                          */
-#define GAP_THREE  2         /* three samples 3/T_gap (one per 6 deg)       */
+#define TIMER_TICK_SECONDS          0.5e-6
+#define MAX_SPEED_SAMPLES           6000
+#define GAP_MODE_NAIVE              0  /* gap period used like a tooth period */
+#define GAP_MODE_ONE_SAMPLE_X3      1
+#define GAP_MODE_THREE_SAMPLES_X3   2  /* one sample per 6 deg again          */
 
-/* MAXS samples each, allocated in run(): together ~100 KB, more than the
-   static RAM segment of the ESP32 holds, but fine on the heap          */
-static float  *r, *rt, *yma, *yema;  /* raw speed, TRUE speed, two outputs */
-static char   *isgap;                /* 1 = sample comes from the gap      */
+/* ~100 KB together: too much for the static RAM segment of the ESP32, so
+   they are malloc'ed in run_all_scenarios(). The two filter outputs are
+   scratch buffers, reused for different filters.                          */
+static float  *raw_speed_rpm, *true_speed_rpm, *filter_output_a_rpm, *filter_output_b_rpm;
+static char   *sample_is_from_gap;
 
-/* ---- speed profiles ------------------------------------------------ */
-/* The "driver": true mean speed (rpm) at time t for each scenario.
-   make_speed() sets the engine to this speed in every simulation step;
-   the engine model adds the 2nd-order ripple of +-1 % itself.          */
-static double profile(int scen, double t)
+/* The "driver"; the engine model adds the +-1 % 2nd-order ripple itself. */
+static double true_speed_profile_rpm(int scenario, double time_s)
 {
-    switch (scen) {
-    case 1:  return t < 0.505 ? 3000.0 : 5000.0;  /* step at 90 deg */
-    case 2:  if (t < 0.2) return 2000.0;                        /* ramp */
-             if (t < 1.2) return 2000.0 + 3000.0 * (t - 0.2);   /* 3000/s */
+    switch (scenario) {
+    case 1:  return time_s < 0.505 ? 3000.0 : 5000.0;
+    case 2:  if (time_s < 0.2) return 2000.0;
+             if (time_s < 1.2) return 2000.0 + 3000.0 * (time_s - 0.2);
              return 5000.0;
-    case 3:  if (t < 0.2) return 400.0;           /* (e) 5000 rpm/s ramp */
-             return 400.0 + 5000.0 * (t - 0.2);
-    default: return 3000.0;                                     /* const */
+    case 3:  if (time_s < 0.2) return 400.0;
+             return 400.0 + 5000.0 * (time_s - 0.2);
+    default: return 3000.0;
     }
 }
 
-/* simulate the crank edges and build the per-tooth speed sequence r[]
-   (rpm), the true mean speed rt[] and the gap marker isgap[];
-   returns the number of samples                                        */
-/* Why so elaborate: the edges must be exact in TIME, as on the real
-   wheel. The engine is advanced in steps of 10 us; when a tooth edge
-   lies inside a step, its time is interpolated linearly and then
-   rounded down to the 0.5 us timer grid -- the same quantisation as
-   Timer1 on the Uno. After that, the code is the ISR + loop() of the
-   real-time sketch: period, gap test, sync on the first gap.           */
-static int make_speed(int scen, double tend, int gap_mode)
+/* Edges must be exact in TIME: the engine moves in 10 us steps, an edge
+   inside a step is interpolated linearly and floored to the timer grid
+   (like reading TCNT1). The rest mirrors ISR + loop() of the real-time
+   sketch. Returns the number of samples.                                  */
+static int simulate_per_tooth_speed(int scenario, double end_time_s, int gap_mode)
 {
-    es_engine_t e;                         /* the virtual engine          */
-    double dt = 1e-5, th_prev, t_prev;     /* 10 us step, previous state  */
-    long stamp, last = -1, T, Tprev = 0;   /* time stamps/periods in ticks */
-    int ns = 0, synced = 0;                /* # samples, sync flag        */
-    es_init(&e, profile(scen, 0.0), 99u);  /* start speed, fixed seed     */
-    while (e.t < tend && ns < MAXS - 3) {  /* -3: room for 3 gap samples  */
-        double a, b, edge;
-        int k;
-        e.rpm = profile(scen, e.t);        /* the driver sets the speed   */
-        th_prev = e.theta; t_prev = e.t;   /* state before the step       */
-        es_advance(&e, dt);                /* crank angle moves on        */
-        /* angle interval of this step within one revolution [a, b]:
-           the wheel repeats every 360 deg; theta wraps at 720 deg, then
-           the difference is negative -> add 720 to undo the wrap         */
-        a = fmod(th_prev, 360.0); b = a + (e.theta - th_prev);
-        if (b < a) b += 720.0;
-        k = (int)floor(a / 6.0) + 1;       /* next tooth after a          */
-        edge = 6.0 * k;                    /* its rising edge at 6k deg   */
-        /* no edge in this step, or it belongs to the missing teeth 58, 59 */
-        if (edge > b || (k % 60) >= 58) continue;          /* no rising edge */
-        /* time of the edge: linear interpolation inside the step,
-           then floor to timer ticks (like reading TCNT1)                 */
-        stamp = (long)floor((t_prev + dt * (edge - a) / (b - a)) / TICK);
-        if (last >= 0) {                   /* need two edges for a period */
-            int gap, rep = 1, i;
-            double v;
-            T = stamp - last;              /* tooth period in ticks       */
-            gap = Tprev > 0 && T > 2 * Tprev;  /* same gap test as the ISR */
-            Tprev = T;
-            if (gap) synced = 1;           /* start at the first gap      */
-            if (synced) {
+    es_engine_t engine;
+    double step_s = 1e-5, crank_angle_before_step_deg, time_before_step_s;
+    long edge_time_ticks, previous_edge_time_ticks = -1,
+         tooth_period_ticks, previous_tooth_period_ticks = 0;
+    int number_of_samples = 0, synced_to_gap = 0;
+    es_init(&engine, true_speed_profile_rpm(scenario, 0.0), 99u);
+    while (engine.t < end_time_s
+           && number_of_samples < MAX_SPEED_SAMPLES - 3) {  /* room for 3 gap samples */
+        double step_start_angle_deg, step_end_angle_deg, next_edge_angle_deg;
+        int next_tooth_number;
+        engine.rpm = true_speed_profile_rpm(scenario, engine.t);
+        crank_angle_before_step_deg = engine.theta; time_before_step_s = engine.t;
+        es_advance(&engine, step_s);
+        /* theta wraps at 720 deg: undo the wrap so that end >= start */
+        step_start_angle_deg = fmod(crank_angle_before_step_deg, 360.0);
+        step_end_angle_deg = step_start_angle_deg + (engine.theta - crank_angle_before_step_deg);
+        if (step_end_angle_deg < step_start_angle_deg) step_end_angle_deg += 720.0;
+        next_tooth_number = (int)floor(step_start_angle_deg / 6.0) + 1;
+        next_edge_angle_deg = 6.0 * next_tooth_number;
+        /* teeth 58, 59 are missing */
+        if (next_edge_angle_deg > step_end_angle_deg || (next_tooth_number % 60) >= 58)
+            continue;
+        edge_time_ticks = (long)floor((time_before_step_s
+                                       + step_s * (next_edge_angle_deg - step_start_angle_deg)
+                                         / (step_end_angle_deg - step_start_angle_deg))
+                                      / TIMER_TICK_SECONDS);
+        if (previous_edge_time_ticks >= 0) {
+            int is_gap, repetitions = 1, i;
+            double speed_rpm;
+            tooth_period_ticks = edge_time_ticks - previous_edge_time_ticks;
+            is_gap = previous_tooth_period_ticks > 0  /* same gap test as the ISR */
+                     && tooth_period_ticks > 2 * previous_tooth_period_ticks;
+            previous_tooth_period_ticks = tooth_period_ticks;
+            if (is_gap) synced_to_gap = 1;
+            if (synced_to_gap) {
                 /* ---- (a) per-tooth speed, gap handling ---------------- */
-                v = 1.0 / (T * TICK);                      /* rpm = 1/T[s] */
-                /* (one tooth period T = 6 deg = 1/60 rev)               */
-                /* gap = 18 deg = 3 teeth: speed x3; in GAP_THREE also 3
-                   samples, so every sample stands for 6 deg again       */
-                if (gap && gap_mode != GAP_NAIVE) v *= 3.0;
-                if (gap && gap_mode == GAP_THREE) rep = 3;
-                for (i = 0; i < rep; i++) {      /* store the sample(s)   */
-                    r[ns] = v; rt[ns] = e.rpm; isgap[ns] = gap; ns++;
+                speed_rpm = 1.0 / (tooth_period_ticks * TIMER_TICK_SECONDS);  /* 6 deg = 1/60 rev */
+                if (is_gap && gap_mode != GAP_MODE_NAIVE) speed_rpm *= 3.0;
+                if (is_gap && gap_mode == GAP_MODE_THREE_SAMPLES_X3) repetitions = 3;
+                for (i = 0; i < repetitions; i++) {
+                    raw_speed_rpm[number_of_samples] = speed_rpm;
+                    true_speed_rpm[number_of_samples] = engine.rpm;
+                    sample_is_from_gap[number_of_samples] = is_gap;
+                    number_of_samples++;
                 }
             }
         }
-        last = stamp;                      /* reference for the next edge */
+        previous_edge_time_ticks = edge_time_ticks;
     }
-    return ns;
+    return number_of_samples;
 }
 
 /* ---- (b) filters ------------------------------------------------------ */
-/* Offline versions (whole array in, whole array out). Both are
-   pre-loaded with x[0]: the filter behaves as if the engine had always
-   run at the first speed -- no artificial start-up from 0 rpm, which
-   would spoil the statistics.                                          */
-/* moving average over N samples, running sum; the first N-1 outputs
-   use the first sample as "history" (filter pre-loaded, no start-up)  */
-static void moving_average(const float *x, int n, int N, float *y)
+/* Both are pre-loaded with the first input, as if the engine had always run
+   at that speed: no start-up from 0 rpm that would spoil the statistics. */
+static void moving_average(const float *input_rpm, int number_of_samples,
+                           int window_length, float *output_rpm)
 {
-    double s = N * x[0];                   /* history: N times x[0]       */
-                                           /* (double: no rounding drift) */
+    double running_sum = window_length * input_rpm[0];  /* double: no rounding drift */
     int k;
-    for (k = 0; k < n; k++) {
-        s += x[k] - (k >= N ? x[k - N] : x[0]);  /* newest in, oldest out */
-        y[k] = s / N;
+    for (k = 0; k < number_of_samples; k++) {
+        running_sum += input_rpm[k]
+                     - (k >= window_length ? input_rpm[k - window_length] : input_rpm[0]);
+        output_rpm[k] = running_sum / window_length;
     }
 }
 
-/* exponential smoother y[k] = y[k-1] + alpha (x[k] - y[k-1]),
-   pre-loaded with x[0]                                                 */
-static void exp_smoother(const float *x, int n, double alpha, float *y)
+static void exp_smoother(const float *input_rpm, int number_of_samples,
+                         double alpha, float *output_rpm)
 {
-    double s = x[0];                       /* pre-loaded with x[0]        */
+    double smoothed_rpm = input_rpm[0];
     int k;
-    for (k = 0; k < n; k++) {
-        s += alpha * (x[k] - s);           /* y[k-1] + alpha (x - y[k-1]) */
-        y[k] = s;
+    for (k = 0; k < number_of_samples; k++) {
+        smoothed_rpm += alpha * (input_rpm[k] - smoothed_rpm);
+        output_rpm[k] = smoothed_rpm;
     }
 }
 
-/* (e) lag compensation of an MA_N in a ramp: the MA lags (N-1)/2 samples
-   plus half a sample (1/T_k is the mean speed over the tooth), N/2 in
-   total. The slope is estimated from the MA output itself,
-   (y[k] - y[k-N]) / N per sample, so
-     y_c[k] = y[k] + N/2 * (y[k] - y[k-N]) / N = 1.5 y[k] - 0.5 y[k-N]
-   -- again an FIR filter (LTI), with the same zeros of the ripple.     */
-/* (given in the template: the "obvious" LTI fix that (e) puts to test) */
-static void lag_compensate(const float *y, int n, int N, float *yc)
+/* (e) LTI lag compensation of an MA_N in a ramp (lag N/2, slope estimated
+   from the MA output itself):  y_c[k] = 1.5 y[k] - 0.5 y[k-N].
+   (ready, no TODO: the "obvious" LTI fix that (e) puts to test)          */
+static void lag_compensate(const float *ma_output_rpm, int number_of_samples,
+                           int window_length, float *compensated_rpm)
 {
     int k;
-    for (k = 0; k < n; k++)                /* first N: no y[k-N] yet      */
-        yc[k] = k >= N ? 1.5f * y[k] - 0.5f * y[k - N] : y[k];
+    for (k = 0; k < number_of_samples; k++)
+        compensated_rpm[k] = k >= window_length
+            ? 1.5f * ma_output_rpm[k] - 0.5f * ma_output_rpm[k - window_length]
+            : ma_output_rpm[k];
 }
 
-/* (e) segment speed: N tooth samples (N = 30: 180 deg) measured as ONE
-   time interval, n_seg[k] = N / T_seg[k] with T_seg[k] = sum of the
-   last N sample durations (one sample of r rpm lasts 1/r s, a gap
-   sample Tgap/3) -- the MA in the period domain                       */
-/* Why this is different from MA30: the MA averages SPEEDS (1/T), the
-   segment speed averages TIMES and inverts once. That is the physically
-   correct mean speed over 180 deg (see Ex. 2.1 c: the mean of 1/T is
-   not 1/mean of T) -- and exactly what an ECU measures.                */
-static void segment_speed(const float *x, int n, int N, float *nseg)
+/* (e) segment speed: N tooth samples (N = 30: 180 deg) measured as ONE time
+   interval, n_seg = N / T_seg, T_seg = sum of the last N sample durations
+   (a sample of r rpm lasts 1/r s). Averages TIMES, not speeds -- as an ECU. */
+static void segment_speed(const float *input_rpm, int number_of_samples,
+                          int window_length, float *segment_speed_rpm)
 {
-    double T = N / (double)x[0];                 /* pre-loaded with x[0] */
+    double segment_time_s = window_length / (double)input_rpm[0];
     int k;
-    for (k = 0; k < n; k++) {
-        /* + duration of the newest sample, - that of the oldest one
-           (one sample of x rpm lasts 1/x s)                              */
-        T += 1.0 / x[k] - 1.0 / (k >= N ? x[k - N] : x[0]);
-        nseg[k] = N / T;                         /* N samples in T s     */
+    for (k = 0; k < number_of_samples; k++) {
+        segment_time_s += 1.0 / input_rpm[k]
+            - 1.0 / (k >= window_length ? input_rpm[k - window_length] : input_rpm[0]);
+        segment_speed_rpm[k] = window_length / segment_time_s;
     }
 }
 
-/* (e) prediction: n_seg[k] is the mean speed over the last T_seg, i.e.
-   (for a ramp in time) the speed at the middle of the segment, T_seg/2
-   ago. Acceleration from two adjacent segments, whose middles are
-   (T_seg[k] + T_seg[k-N]) / 2 apart:
+/* (e) n_seg[k] is the speed at the middle of its segment, T_seg/2 ago.
+   Acceleration from two adjacent segments, then extrapolate to now:
      dn/dt = (n_seg[k] - n_seg[k-N]) / ((T_seg[k] + T_seg[k-N]) / 2)
-     n_hat = n_seg[k] + dn/dt * T_seg[k] / 2                           */
-/* Why this works where lag_compensate() over-corrects: the engine
-   accelerates linearly in TIME, not per tooth sample (per tooth the speed
-   rises by 5000/n rpm, i.e. faster at low speed). The time average over a
-   segment is exactly the speed at its middle, and two segments give the
-   acceleration exactly -- the extrapolation uses the right model.       */
-static void predict(const float *nseg, int n, int N, float *y)
+     n_hat = n_seg[k] + dn/dt * T_seg[k] / 2
+   This extrapolates in TIME, lag_compensate() in tooth samples: compare
+   their rows in the design table (Ex. 3.3 d).                            */
+static void predict(const float *segment_speed_rpm, int number_of_samples,
+                    int window_length, float *predicted_rpm)
 {
     int k;
-    for (k = 0; k < n; k++) {
-        double Tk, Tp, dndt;
-        if (k < N) { y[k] = nseg[k]; continue; } /* no previous segment  */
-        Tk = N / (double)nseg[k];                /* T_seg = N / n_seg   */
-        Tp = N / (double)nseg[k - N];            /* previous segment    */
-        dndt = (nseg[k] - nseg[k - N]) / (0.5 * (Tk + Tp));   /* rpm/s  */
-        y[k] = nseg[k] + dndt * 0.5 * Tk;        /* middle -> now       */
+    for (k = 0; k < number_of_samples; k++) {
+        double current_segment_time_s, previous_segment_time_s, acceleration_rpm_per_s;
+        if (k < window_length) { predicted_rpm[k] = segment_speed_rpm[k]; continue; }
+        current_segment_time_s = window_length / (double)segment_speed_rpm[k];
+        previous_segment_time_s = window_length / (double)segment_speed_rpm[k - window_length];
+        acceleration_rpm_per_s = (segment_speed_rpm[k] - segment_speed_rpm[k - window_length])
+                                 / (0.5 * (current_segment_time_s + previous_segment_time_s));
+        predicted_rpm[k] = segment_speed_rpm[k]
+                         + acceleration_rpm_per_s * 0.5 * current_segment_time_s;
     }
 }
 
-/* ASCII plot of two float sequences (asciiplot.h expects double) */
-/* (copies at most 200 samples into static double arrays)              */
-static void plot2f(const float *a, const float *b, int n, const char *title)
+/* asciiplot.h expects double; plots at most 200 samples */
+static void plot_two_float_sequences(const float *first_sequence, const float *second_sequence,
+                                     int number_of_samples, const char *title)
 {
-    static double da[200], db[200];
+    static double first_as_double[200], second_as_double[200];
     int i;
-    if (n > 200) n = 200;                  /* clip to the buffer size     */
-    for (i = 0; i < n; i++) { da[i] = a[i]; db[i] = b[i]; }
-    ap_plot2(da, db, n, title);
-}
-
-/* ---- evaluation ------------------------------------------------------ */
-/* constant speed: mean, standard deviation, min, max of y -- how well
-   does the filter suppress ripple and quantisation noise? The first 200
-   samples are skipped (filter start-up, sync).                        */
-static void stat_const(const char *name, const float *y, int n)
-{
-    double m = 0, s2 = 0, mn = 1e9, mx = -1e9;     /* mean, sum sq, min, max */
-    int k, cnt = 0;
-    for (k = 200; k < n; k++) {                     /* skip settling */
-        m += y[k]; cnt++;
-        if (y[k] < mn) mn = y[k];
-        if (y[k] > mx) mx = y[k];
+    if (number_of_samples > 200) number_of_samples = 200;
+    for (i = 0; i < number_of_samples; i++) {
+        first_as_double[i] = first_sequence[i];
+        second_as_double[i] = second_sequence[i];
     }
-    m /= cnt;
-    for (k = 200; k < n; k++) s2 += (y[k] - m) * (y[k] - m);   /* in double */
-    printf("  %-10s mean %7.1f  std %6.2f  min %7.1f  max %7.1f\n", name, m,
-           sqrt(s2 / cnt), mn, mx);
+    ap_plot2(first_as_double, second_as_double, number_of_samples, title);
 }
 
-/* step 3000 -> 5000: k0 = first sample at the new true speed; then the
-   first samples where y passes 4000 (50 %) and 4800 (90 %)            */
-static void stat_step(const char *name, const float *y, int n)
+/* ---- evaluation against the true speed --------------------------------- */
+/* The first 200 samples (start-up, sync) are skipped. */
+static void print_constant_speed_stats(const char *name, const float *filter_output_rpm,
+                                       int number_of_samples)
 {
-    int k0, k, k50 = -1, k90 = -1;
-    for (k0 = 0; k0 < n && rt[k0] < 4000.0; k0++) {}   /* first sample at 5000 */
-    for (k = k0; k < n; k++) {
-        if (k50 < 0 && y[k] >= 4000.0) k50 = k;
-        if (k90 < 0 && y[k] >= 4800.0) { k90 = k; break; }
+    double mean_rpm = 0, sum_of_squared_deviations = 0, min_rpm = 1e9, max_rpm = -1e9;
+    int k, samples_evaluated = 0;
+    for (k = 200; k < number_of_samples; k++) {
+        mean_rpm += filter_output_rpm[k]; samples_evaluated++;
+        if (filter_output_rpm[k] < min_rpm) min_rpm = filter_output_rpm[k];
+        if (filter_output_rpm[k] > max_rpm) max_rpm = filter_output_rpm[k];
+    }
+    mean_rpm /= samples_evaluated;
+    for (k = 200; k < number_of_samples; k++)
+        sum_of_squared_deviations += (filter_output_rpm[k] - mean_rpm)
+                                   * (filter_output_rpm[k] - mean_rpm);
+    printf("  %-10s mean %7.1f  std %6.2f  min %7.1f  max %7.1f\n", name, mean_rpm,
+           sqrt(sum_of_squared_deviations / samples_evaluated), min_rpm, max_rpm);
+}
+
+/* step 3000 -> 5000: samples until the output passes 4000 (50 %) and 4800 (90 %) */
+static void print_step_response_stats(const char *name, const float *filter_output_rpm,
+                                      int number_of_samples)
+{
+    int first_sample_after_step, k,
+        first_sample_above_50_percent = -1, first_sample_above_90_percent = -1;
+    for (first_sample_after_step = 0;
+         first_sample_after_step < number_of_samples
+         && true_speed_rpm[first_sample_after_step] < 4000.0;
+         first_sample_after_step++) {}
+    for (k = first_sample_after_step; k < number_of_samples; k++) {
+        if (first_sample_above_50_percent < 0 && filter_output_rpm[k] >= 4000.0)
+            first_sample_above_50_percent = k;
+        if (first_sample_above_90_percent < 0 && filter_output_rpm[k] >= 4800.0) {
+            first_sample_above_90_percent = k; break;
+        }
     }
     printf("  %-10s 50%% after %3d samples, 90%% after %3d samples\n", name,
-           k50 - k0, k90 - k0);
+           first_sample_above_50_percent - first_sample_after_step,
+           first_sample_above_90_percent - first_sample_after_step);
 }
 
-/* ramp: mean error rt - y in the middle of the ramp (3000..4000 rpm),
-   in rpm, converted to samples (/ slope) and to ms (1 sample = 1/rpm s) */
-static void stat_ramp(const char *name, const float *y, int n)
+/* ramp: mean lag error over 3000..4000 rpm, in rpm, samples and ms
+   (1 sample = 1/rpm s)                                                    */
+static void print_ramp_lag_stats(const char *name, const float *filter_output_rpm,
+                                 int number_of_samples)
 {
-    double err = 0.0, slope = 0.0, rpm = 0.0;
-    int k, cnt = 0, k0 = -1, k1 = -1;
-    for (k = 0; k < n; k++) {                         /* middle of the ramp */
-        if (k0 < 0 && rt[k] > 3000.0) k0 = k;
-        if (k1 < 0 && rt[k] > 4000.0) k1 = k;
+    double mean_lag_error_rpm = 0.0, slope_rpm_per_sample = 0.0, mean_true_rpm = 0.0;
+    int k, samples_evaluated = 0,
+        first_sample_above_3000_rpm = -1, first_sample_above_4000_rpm = -1;
+    for (k = 0; k < number_of_samples; k++) {
+        if (first_sample_above_3000_rpm < 0 && true_speed_rpm[k] > 3000.0)
+            first_sample_above_3000_rpm = k;
+        if (first_sample_above_4000_rpm < 0 && true_speed_rpm[k] > 4000.0)
+            first_sample_above_4000_rpm = k;
     }
-    for (k = k0; k < k1; k++) { err += rt[k] - y[k]; rpm += rt[k]; cnt++; }
-    err /= cnt; rpm /= cnt;                           /* means            */
-    slope = (rt[k1] - rt[k0]) / (k1 - k0);            /* rpm per sample */
+    for (k = first_sample_above_3000_rpm; k < first_sample_above_4000_rpm; k++) {
+        mean_lag_error_rpm += true_speed_rpm[k] - filter_output_rpm[k];
+        mean_true_rpm += true_speed_rpm[k];
+        samples_evaluated++;
+    }
+    mean_lag_error_rpm /= samples_evaluated; mean_true_rpm /= samples_evaluated;
+    slope_rpm_per_sample = (true_speed_rpm[first_sample_above_4000_rpm]
+                            - true_speed_rpm[first_sample_above_3000_rpm])
+                         / (first_sample_above_4000_rpm - first_sample_above_3000_rpm);
     printf("  %-10s lag error %6.1f rpm = %5.2f samples = %5.2f ms at %4.0f rpm\n",
-           name, err, err / slope, err / slope * 1e3 / rpm,   /* 1 sample = 1/rpm s */
-           rpm);
+           name, mean_lag_error_rpm, mean_lag_error_rpm / slope_rpm_per_sample,
+           mean_lag_error_rpm / slope_rpm_per_sample * 1e3 / mean_true_rpm,
+           mean_true_rpm);
 }
 
-/* (e) relative error y - rt in a window rt = 925..1075 rpm (= 30 samples,
-   one ripple period): mean (lag) and max. |error|                       */
-/* "ok" if the requirement of the design task (< 0.5 %) is met           */
-static void stat_design(const char *name, const float *y, int n)
+/* (e) relative error in the window 925..1075 rpm (30 samples = one ripple
+   period); "ok" if max |error| < 0.5 %                                    */
+static void print_design_error_stats(const char *name, const float *filter_output_rpm,
+                                     int number_of_samples)
 {
-    double m = 0.0, mx = 0.0;
-    int k, cnt = 0;
-    for (k = 0; k < n; k++) {
-        double e;
-        if (rt[k] < 925.0 || rt[k] > 1075.0) continue;   /* outside window */
-        e = 100.0 * (y[k] - rt[k]) / rt[k];              /* error in %     */
-        m += e; cnt++;
-        if (fabs(e) > mx) mx = fabs(e);
+    double sum_of_errors_percent = 0.0, max_abs_error_percent = 0.0;
+    int k, samples_evaluated = 0;
+    for (k = 0; k < number_of_samples; k++) {
+        double relative_error_percent;
+        if (true_speed_rpm[k] < 925.0 || true_speed_rpm[k] > 1075.0) continue;
+        relative_error_percent = 100.0 * (filter_output_rpm[k] - true_speed_rpm[k])
+                                 / true_speed_rpm[k];
+        sum_of_errors_percent += relative_error_percent; samples_evaluated++;
+        if (fabs(relative_error_percent) > max_abs_error_percent)
+            max_abs_error_percent = fabs(relative_error_percent);
     }
     printf("  %-16s mean error %+6.2f %%  max |error| %5.2f %%  %s\n", name,
-           m / cnt, mx, mx < 0.5 ? "ok" : "too large");
+           sum_of_errors_percent / samples_evaluated, max_abs_error_percent,
+           max_abs_error_percent < 0.5 ? "ok" : "too large");
 }
 
-/* ---- run(): the scenarios ------------------------------------------------- */
-static void run(void)
+/* ---- the scenarios --------------------------------------------------------- */
+static void run_all_scenarios(void)
 {
-    static const char *gname[3] = {"naive gap", "gap once", "gap x3"};
-    int n, g, N;
-    double alpha16 = 2.0 / 17.0;           /* EMA "equivalent" to MA16    */
+    static const char *gap_mode_names[3] = {"naive gap", "gap once", "gap x3"};
+    int number_of_samples, gap_mode, window_length;
+    double alpha_equivalent_to_ma16 = 2.0 / 17.0;
 
-    /* the five sample arrays on the heap (see the note at the top)      */
-    r = (float *)malloc(MAXS * sizeof(float));
-    rt = (float *)malloc(MAXS * sizeof(float));
-    yma = (float *)malloc(MAXS * sizeof(float));
-    yema = (float *)malloc(MAXS * sizeof(float));
-    isgap = (char *)malloc(MAXS);
-    if (!r || !rt || !yma || !yema || !isgap) { printf("out of memory\n"); return; }
+    raw_speed_rpm = (float *)malloc(MAX_SPEED_SAMPLES * sizeof(float));
+    true_speed_rpm = (float *)malloc(MAX_SPEED_SAMPLES * sizeof(float));
+    filter_output_a_rpm = (float *)malloc(MAX_SPEED_SAMPLES * sizeof(float));
+    filter_output_b_rpm = (float *)malloc(MAX_SPEED_SAMPLES * sizeof(float));
+    sample_is_from_gap = (char *)malloc(MAX_SPEED_SAMPLES);
+    if (!raw_speed_rpm || !true_speed_rpm || !filter_output_a_rpm || !filter_output_b_rpm
+        || !sample_is_from_gap) { printf("out of memory\n"); return; }
 
-    /* (b) constant speed: noise/ripple suppression, all three gap modes */
     printf("(b) constant 3000 rpm, 1 s\n");
-    for (g = 0; g < 3; g++) {
-        n = make_speed(0, 1.0, g);
-        printf(" gap handling: %s (%d samples)\n", gname[g], n);
-        stat_const("raw", r, n);
-        moving_average(r, n, 16, yma);  stat_const("MA16", yma, n);
-        moving_average(r, n, 30, yma);  stat_const("MA30", yma, n);
-        exp_smoother(r, n, alpha16, yema); stat_const("EMA 2/17", yema, n);
-        if (g == GAP_NAIVE) {              /* show what the naive gap does */
-            moving_average(r, n, 16, yma);
-            exp_smoother(r, n, alpha16, yema);
+    for (gap_mode = 0; gap_mode < 3; gap_mode++) {
+        number_of_samples = simulate_per_tooth_speed(0, 1.0, gap_mode);
+        printf(" gap handling: %s (%d samples)\n", gap_mode_names[gap_mode], number_of_samples);
+        print_constant_speed_stats("raw", raw_speed_rpm, number_of_samples);
+        moving_average(raw_speed_rpm, number_of_samples, 16, filter_output_a_rpm);
+        print_constant_speed_stats("MA16", filter_output_a_rpm, number_of_samples);
+        moving_average(raw_speed_rpm, number_of_samples, 30, filter_output_a_rpm);
+        print_constant_speed_stats("MA30", filter_output_a_rpm, number_of_samples);
+        exp_smoother(raw_speed_rpm, number_of_samples, alpha_equivalent_to_ma16, filter_output_b_rpm);
+        print_constant_speed_stats("EMA 2/17", filter_output_b_rpm, number_of_samples);
+        if (gap_mode == GAP_MODE_NAIVE) {
+            moving_average(raw_speed_rpm, number_of_samples, 16, filter_output_a_rpm);
+            exp_smoother(raw_speed_rpm, number_of_samples, alpha_equivalent_to_ma16,
+                         filter_output_b_rpm);
             ap_size(72, 14);
-            plot2f(yma + 400, yema + 400, 180,
+            plot_two_float_sequences(filter_output_a_rpm + 400, filter_output_b_rpm + 400, 180,
                      "naive gap: MA16 (*) and EMA 2/17 (o), 180 samples");
         }
-        if (g == GAP_THREE) {              /* and how clean MA30 gets      */
-            moving_average(r, n, 30, yma);
-            plot2f(r + 400, yma + 400, 180,
+        if (gap_mode == GAP_MODE_THREE_SAMPLES_X3) {
+            moving_average(raw_speed_rpm, number_of_samples, 30, filter_output_a_rpm);
+            plot_two_float_sequences(raw_speed_rpm + 400, filter_output_a_rpm + 400, 180,
                      "gap x3: raw (*) and MA30 (o), 180 samples = 3 revolutions");
         }
     }
 
-    /* (c) step: speed of response, N = 8, 16, 32 and the matching EMA   */
     printf("\n(c) step 3000 -> 5000 rpm, gap x3\n");
-    n = make_speed(1, 1.0, GAP_THREE);
-    for (N = 8; N <= 32; N *= 2) {
-        char nm[32];                       /* filter name for the printout */
-        sprintf(nm, "MA%d", N);
-        moving_average(r, n, N, yma); stat_step(nm, yma, n);
-        sprintf(nm, "EMA 2/%d", N + 1);
-        exp_smoother(r, n, 2.0 / (N + 1), yema); stat_step(nm, yema, n);
+    number_of_samples = simulate_per_tooth_speed(1, 1.0, GAP_MODE_THREE_SAMPLES_X3);
+    for (window_length = 8; window_length <= 32; window_length *= 2) {
+        char filter_name[32];
+        sprintf(filter_name, "MA%d", window_length);
+        moving_average(raw_speed_rpm, number_of_samples, window_length, filter_output_a_rpm);
+        print_step_response_stats(filter_name, filter_output_a_rpm, number_of_samples);
+        sprintf(filter_name, "EMA 2/%d", window_length + 1);
+        exp_smoother(raw_speed_rpm, number_of_samples, 2.0 / (window_length + 1), filter_output_b_rpm);
+        print_step_response_stats(filter_name, filter_output_b_rpm, number_of_samples);
     }
-    {                                      /* plot around the step         */
-        int k0;
-        for (k0 = 0; k0 < n && rt[k0] < 4000.0; k0++) {}
-        moving_average(r, n, 16, yma);
-        exp_smoother(r, n, alpha16, yema);
-        plot2f(yma + k0 - 10, yema + k0 - 10, 60,
+    {
+        int first_sample_after_step;
+        for (first_sample_after_step = 0;
+             first_sample_after_step < number_of_samples
+             && true_speed_rpm[first_sample_after_step] < 4000.0;
+             first_sample_after_step++) {}
+        moving_average(raw_speed_rpm, number_of_samples, 16, filter_output_a_rpm);
+        exp_smoother(raw_speed_rpm, number_of_samples, alpha_equivalent_to_ma16, filter_output_b_rpm);
+        plot_two_float_sequences(filter_output_a_rpm + first_sample_after_step - 10,
+                                 filter_output_b_rpm + first_sample_after_step - 10, 60,
                  "step: MA16 (*) and EMA 2/17 (o), samples -10..49");
     }
 
-    /* (d) ramp: the lag error (compare with D of Ex. 3.1 c)              */
     printf("\n(d) ramp 2000 -> 5000 rpm in 1 s (3000 rpm/s), gap x3\n");
-    n = make_speed(2, 1.4, GAP_THREE);
-    for (N = 8; N <= 32; N *= 2) {
-        char nm[32];
-        sprintf(nm, "MA%d", N);
-        moving_average(r, n, N, yma); stat_ramp(nm, yma, n);
-        sprintf(nm, "EMA 2/%d", N + 1);
-        exp_smoother(r, n, 2.0 / (N + 1), yema); stat_ramp(nm, yema, n);
+    number_of_samples = simulate_per_tooth_speed(2, 1.4, GAP_MODE_THREE_SAMPLES_X3);
+    for (window_length = 8; window_length <= 32; window_length *= 2) {
+        char filter_name[32];
+        sprintf(filter_name, "MA%d", window_length);
+        moving_average(raw_speed_rpm, number_of_samples, window_length, filter_output_a_rpm);
+        print_ramp_lag_stats(filter_name, filter_output_a_rpm, number_of_samples);
+        sprintf(filter_name, "EMA 2/%d", window_length + 1);
+        exp_smoother(raw_speed_rpm, number_of_samples, 2.0 / (window_length + 1), filter_output_b_rpm);
+        print_ramp_lag_stats(filter_name, filter_output_b_rpm, number_of_samples);
     }
 
-    /* (e) design case: strong acceleration at low speed (Ex. 3.3 d)      */
     printf("\n(e) design: 5000 rpm/s through 1000 rpm, error at 925..1075 rpm, gap x3\n");
-    n = make_speed(3, 0.37, GAP_THREE);
+    number_of_samples = simulate_per_tooth_speed(3, 0.37, GAP_MODE_THREE_SAMPLES_X3);
     {
-        static const int Ns[7] = {1, 2, 4, 8, 16, 30, 60};   /* MA lengths */
+        static const int ma_window_lengths[7] = {1, 2, 4, 8, 16, 30, 60};
         int i;
-        for (i = 0; i < 7; i++) {          /* tooth-domain MAs: lag vs ripple */
-            char nm[32];
-            sprintf(nm, "MA%d", Ns[i]);
-            moving_average(r, n, Ns[i], yma); stat_design(nm, yma, n);
+        for (i = 0; i < 7; i++) {
+            char filter_name[32];
+            sprintf(filter_name, "MA%d", ma_window_lengths[i]);
+            moving_average(raw_speed_rpm, number_of_samples, ma_window_lengths[i],
+                           filter_output_a_rpm);
+            print_design_error_stats(filter_name, filter_output_a_rpm, number_of_samples);
         }
-        exp_smoother(r, n, 2.0 / 31.0, yema); stat_design("EMA 2/31", yema, n);
-        moving_average(r, n, 30, yma);     /* MA30, then the LTI lag fix   */
-        lag_compensate(yma, n, 30, yema);  stat_design("MA30 + comp.", yema, n);
-        segment_speed(r, n, 30, yema);     stat_design("segment 180", yema, n);
-        predict(yema, n, 30, yma);         stat_design("segment + pred.", yma, n);
-        {                                  /* plot around the window       */
-            int k0;
-            for (k0 = 0; k0 < n && rt[k0] < 925.0; k0++) {}
-            moving_average(r, n, 30, yema);
-            plot2f(yema + k0 - 60, yma + k0 - 60, 120,
+        exp_smoother(raw_speed_rpm, number_of_samples, 2.0 / 31.0, filter_output_b_rpm);
+        print_design_error_stats("EMA 2/31", filter_output_b_rpm, number_of_samples);
+        moving_average(raw_speed_rpm, number_of_samples, 30, filter_output_a_rpm);
+        lag_compensate(filter_output_a_rpm, number_of_samples, 30, filter_output_b_rpm);
+        print_design_error_stats("MA30 + comp.", filter_output_b_rpm, number_of_samples);
+        segment_speed(raw_speed_rpm, number_of_samples, 30, filter_output_b_rpm);
+        print_design_error_stats("segment 180", filter_output_b_rpm, number_of_samples);
+        predict(filter_output_b_rpm, number_of_samples, 30, filter_output_a_rpm);
+        print_design_error_stats("segment + pred.", filter_output_a_rpm, number_of_samples);
+        {
+            int first_sample_in_window;
+            for (first_sample_in_window = 0;
+                 first_sample_in_window < number_of_samples
+                 && true_speed_rpm[first_sample_in_window] < 925.0;
+                 first_sample_in_window++) {}
+            moving_average(raw_speed_rpm, number_of_samples, 30, filter_output_b_rpm);
+            plot_two_float_sequences(filter_output_b_rpm + first_sample_in_window - 60,
+                                     filter_output_a_rpm + first_sample_in_window - 60, 120,
                    "(e) MA30 (*) and segment speed + prediction (o)");
         }
     }
 }
 
-/* ---- Arduino entry points ----------------------------------------------------
-   The whole program runs ONCE in setup(); loop() stays empty.            */
+/* The whole program runs ONCE in setup(). */
 void setup()
 {
-    Serial.begin(115200);    /* open the Serial Monitor connection        */
-    delay(100);              /* let the UART settle                       */
-    run();                   /* all scenarios (takes a while)             */
-    printf("\ndone.\n");     /* end marker                                */
+    Serial.begin(115200);
+    delay(100);              /* let the UART settle */
+    run_all_scenarios();
+    printf("\ndone.\n");
 }
 
-void loop() {}               /* nothing to do afterwards                  */
+void loop() {}

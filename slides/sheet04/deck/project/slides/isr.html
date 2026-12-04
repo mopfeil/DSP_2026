@@ -2,7 +2,7 @@
 <div class="head"><p class="eyebrow">Programming concept 3</p><h2>ISRs: short, volatile and flag-based</h2></div>
 <div class="cols">
 <div class="col">
-<p class="code"><span class="k">volatile</span> uint16_t buf[NBUF];<br><span class="k">volatile</span> bool done;<br><span class="k">volatile</span> uint8_t tdc_seen;<br><br><span class="k">void</span> on_tdc() { tdc_seen = 1; }<br><span class="c">// INT0: only set a flag</span><br><br>ISR(TIMER1_COMPA_vect) {<br>&#160;&#160;<span class="c">// debug pin, one sample, flag</span><br>}</p>
+<p class="code"><span class="k">volatile</span> uint16_t<br>&#160;&#160;adc_samples_with_tdc_flag[SAMPLES_PER_BLOCK];<br><span class="k">volatile</span> bool block_complete;<br><span class="k">volatile</span> uint8_t tdc_pulse_since_last_sample;<br><br><span class="k">void</span> remember_tdc_pulse() {<br>&#160;&#160;tdc_pulse_since_last_sample = 1; }<br><span class="c">// INT0: only set a flag</span><br><br>ISR(TIMER1_COMPA_vect) {<br>&#160;&#160;<span class="c">// debug pin, one sample, flag</span><br>}</p>
 </div>
 <div class="col">
 <div class="step"><p class="badge">1</p><p class="small"><b>volatile</b>: the variable changes outside the normal flow – the compiler must re-read it from RAM every time.</p></div>
@@ -11,5 +11,5 @@
 <div class="step"><p class="badge">4</p><p class="small"><b>Atomicity</b>: the AVR reads 16-bit values in two steps – share them only with interrupts off or via 8-bit flags.</p></div>
 </div></div>
 <div class="foot"><p>DSP · Sheet 4 · Sampling</p><p class="pg"></p></div>
-<aside>Without volatile, while(!done){} can be compiled into an endless loop, because the compiler sees no write to done inside the loop. analogRead() inside the ISR is a trade-off: it blocks for ~104 µs. The cleaner alternative is ADC auto-trigger from a timer (conversion started by hardware, ADC-complete interrupt collects the result) – zero software jitter. The TDC position thus has a resolution of one sampling period (3.6° at 3000 rpm).</aside>
+<aside>Without volatile, while(!block_complete){} can be compiled into an endless loop, because the compiler sees no write to block_complete inside the loop. analogRead() inside the ISR is a trade-off: it blocks for ~104 µs. The cleaner alternative is ADC auto-trigger from a timer (conversion started by hardware, ADC-complete interrupt collects the result) – zero software jitter. The TDC position thus has a resolution of one sampling period (3.6° at 3000 rpm).</aside>
 </section>

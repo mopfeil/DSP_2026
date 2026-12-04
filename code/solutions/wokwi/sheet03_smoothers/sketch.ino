@@ -2,452 +2,386 @@
  * Sheet 3, Exercise 3.1 -- convolution and smoothers in numbers
  * (REFERENCE SOLUTION)
  *
- * ESP32 used as a plain C computer: no circuit, the program runs once in
- * setup() and prints its results (and ASCII plots) to the Serial Monitor.
- * (asciiplot.h in the same folder)
+ * ESP32 used as a plain C computer: no circuit, runs once in setup() and
+ * prints tables and ASCII plots (asciiplot.h) to the Serial Monitor.
  *
- * (a) convolution as a table of products x[k] h[n-k], sum check
- * (b) impulse and step response of MA and EMA by iterating the
- *     difference equations; closed forms; 50 % / 90 % points
- * (c) noise gain, mean delay, ramp lag, EMA with the noise gain of an MA
- * (d) complex exponential as eigenfunction, |H| at the 2nd engine order
- *
- * The filters are written as "one sample in, one sample out" functions
- * (ma_step, ema_step) -- exactly as they would run in a real-time loop.
- *
- * ---------------------------------------------------------------------
- * How the program is organised (top to bottom)
- * ---------------------------------------------------------------------
- *   streaming filters   ma_t/ema_t + ma_step()/ema_step()      <- (b)
- *   closed forms        h_ma_formula() ... s_ema_formula()      <- (b)
- *   helpers             random numbers, printing, 50/90 % search
- *   response()          feeds delta[n] or u[n] into a filter
- *   characteristics()   sum h, noise gain, mean delay           <- (c)
- *   noise_test(), ramp_test(), ema_noise_gain()   measurements for (c)
- *   freq_resp()         H(Omega) = DTFT of h                    <- (d)
- *   eigen_test()        feeds e^{j Omega n}, prints y/x
- *   run()               the actual experiment, parts (a)..(d)   <- (a),(c)
- *   setup()/loop()      Arduino entry points
- *
- * ---------------------------------------------------------------------
  * Solution map
- * ---------------------------------------------------------------------
- *  (a) run(), block "(a) product table": product only where h[n-k]
- *      exists, column sums y[n].
- *  (b) ma_step() (running sum + ring buffer), ema_step(), and the closed
- *      forms h_ma_formula() ... s_ema_formula().
- *  (c) characteristics(): sum h^2, sum n h[n], sum (1-s);
- *      run(), block "(c)": one bisection step per iteration.
- *  (d) freq_resp(): H(Omega) = sum h[k] (cos - j sin).
+ *  (a) run_experiment(), block (a): product only where h[n-k] exists.
+ *  (b) ma_process_sample() (running sum + ring buffer), ema_process_sample(),
+ *      closed forms ma_impulse_response_formula() ... ema_step_response_formula().
+ *  (c) smoother_characteristics(): sum h^2, sum n h[n], sum (1-s);
+ *      run_experiment(), block (c): one bisection step per iteration.
+ *  (d) frequency_response_at(): H(Omega) = sum h[k] (cos - j sin).
  */
-#include <stdio.h>           /* printf: on the ESP32 Arduino core printf  */
-                             /* goes to the Serial Monitor (UART0)        */
-#include <stdlib.h>          /* general C library (kept for portability)  */
-#include <math.h>            /* pow, fabs, cos, sin, hypot, M_PI          */
-#include "asciiplot.h"       /* ap_size, ap_plot2: text plots, no GUI     */
+#include <stdio.h>           /* printf goes to the Serial Monitor on ESP32 */
+#include <stdlib.h>
+#include <math.h>
+#include "asciiplot.h"
 
-#define MAXMA  64            /* max. moving-average length            */
-                             /* (fixed array in the struct: no malloc) */
-#define LH     1000          /* length of the computed impulse responses */
-                             /* EMA a=15/17: a^1000 ~ 1e-55, so the     */
-                             /* infinite h[n] is complete for all       */
-                             /* practical purposes                      */
+#define MAX_MA_LENGTH            64
+#define IMPULSE_RESPONSE_LENGTH  1000   /* EMA a=15/17: a^1000 ~ 1e-55 */
 
-/* ---- streaming filters ------------------------------------------------ */
-/* Why structs: each filter has its own state (memory of the past). Keeping
-   the state in a struct lets the program run several independent copies
-   of the same filter (eigen_test() needs two). This is the same pattern
-   as a filter object in real ECU software.
-   Note: in an .ino file all typedefs must come before the first function,
-   because the Arduino tool inserts function prototypes there.            */
-typedef struct {             /* moving average over N samples, at rest = 0 */
-    int N, idx;              /* length N, idx = position of the OLDEST     */
-                             /* input in buf = the slot to overwrite next  */
-    double buf[MAXMA], sum;  /* ring buffer of the last N inputs and their */
-                             /* running sum                                */
-} ma_t;
+/* .ino: all typedefs must precede the first function (auto-prototypes). */
+typedef struct {
+    int window_length, oldest_input_index;   /* index = slot to overwrite next */
+    double last_inputs_ring_buffer[MAX_MA_LENGTH], running_sum;
+} ma_filter_t;
 
-typedef struct {             /* exponential smoother, at rest = 0          */
-    double a, y;             /* coefficient a and the state y[n-1]         */
-} ema_t;
+typedef struct {
+    double coefficient_a, last_output;       /* last_output = y[n-1] on entry */
+} ema_filter_t;
 
-typedef struct { double re, im; } cplx;   /* complex number for (d) */
-                             /* own struct instead of complex.h: portable */
-                             /* to every C compiler of the course         */
+typedef struct { double re, im; } complex_number_t;
 
-/* Reset an MA to "at rest": all past inputs 0, so sum = 0. Initial rest
-   is required for an LTI system -- otherwise the response to delta[n]
-   would not be the impulse response.                                    */
-static void ma_init(ma_t *f, int N)
+/* At rest (all past inputs 0) -- required for h = S{delta}. */
+static void ma_reset_to_rest(ma_filter_t *filter, int window_length)
 {
     int i;
-    f->N = N; f->idx = 0; f->sum = 0.0;          /* length, ring pointer, sum */
-    for (i = 0; i < MAXMA; i++) f->buf[i] = 0.0; /* empty history            */
+    filter->window_length = window_length;
+    filter->oldest_input_index = 0;
+    filter->running_sum = 0.0;
+    for (i = 0; i < MAX_MA_LENGTH; i++) filter->last_inputs_ring_buffer[i] = 0.0;
 }
 
-/* (b) y[n] = y[n-1] + (x[n] - x[n-N]) / N with a ring buffer of the
-   last N inputs; returns y[n]                                          */
-/* Why recursive: the direct form sum_{k<N} x[n-k] / N costs N additions
-   per sample; the running sum costs 2, independent of N. The ring buffer
-   is needed because x[n-N] must be subtracted: the filter has to
-   remember the last N inputs.                                          */
-static double ma_step(ma_t *f, double x)
+/* y[n] = y[n-1] + (x[n] - x[n-N]) / N: 2 additions per sample for any N. */
+static double ma_process_sample(ma_filter_t *filter, double new_input)
 {
-    f->sum += x - f->buf[f->idx];        /* add newest, subtract x[n-N] */
-                                         /* (buf[idx] = oldest input,    */
-                                         /*  read before overwriting)    */
-    f->buf[f->idx] = x;                  /* newest replaces the oldest   */
-    if (++f->idx >= f->N) f->idx = 0;    /* advance the ring pointer     */
-    return f->sum / f->N;                /* y[n] = running sum / N       */
+    /* read the oldest input x[n-N] before overwriting it */
+    filter->running_sum += new_input - filter->last_inputs_ring_buffer[filter->oldest_input_index];
+    filter->last_inputs_ring_buffer[filter->oldest_input_index] = new_input;
+    if (++filter->oldest_input_index >= filter->window_length) filter->oldest_input_index = 0;
+    return filter->running_sum / filter->window_length;
 }
 
-/* Initialise an EMA with coefficient a, at rest (y[-1] = 0). */
-static void ema_init(ema_t *f, double a) { f->a = a; f->y = 0.0; }
-
-/* (b) y[n] = a y[n-1] + (1-a) x[n]; returns y[n] */
-/* Why it is cheap: 2 multiplications per sample for an INFINITELY long
-   impulse response -- the state y[n-1] stores the whole past.          */
-static double ema_step(ema_t *f, double x)
+static void ema_reset_to_rest(ema_filter_t *filter, double coefficient_a)
 {
-    f->y = f->a * f->y + (1.0 - f->a) * x;  /* f->y: y[n-1] in, y[n] out */
-    return f->y;
+    filter->coefficient_a = coefficient_a; filter->last_output = 0.0;
 }
 
-/* ---- (b) closed forms (found from the printed iteration) -------------- */
-/* MA: h is a rectangle, N values 1/N; s is its running sum, the ramp
-   (n+1)/N, which stays at 1 from n = N-1 on.
-   EMA: h[n+1]/h[n] = a (geometric sequence) and h[0] = 1-a; s is the
-   geometric series (1-a)(1 + a + ... + a^n) = 1 - a^(n+1).
-   n < 0: 0 (causal system, at rest). The program checks them against
-   the iteration: max. deviation ~1e-16.                                 */
-static double h_ma_formula(int n, int N)  { return (n >= 0 && n < N) ? 1.0 / N : 0.0; }
-static double s_ma_formula(int n, int N)  { return n < 0 ? 0.0 : (n < N ? (n + 1.0) / N : 1.0); }
-static double h_ema_formula(int n, double a) { return n < 0 ? 0.0 : (1.0 - a) * pow(a, n); }
-static double s_ema_formula(int n, double a) { return n < 0 ? 0.0 : 1.0 - pow(a, n + 1); }
-
-/* ---- helpers ------------------------------------------------------------ */
-/* Own random generator (linear congruential, glibc constants) instead of
-   rand(): same sequence on every platform and in every run (fixed seed
-   4711) -> reproducible numbers, comparable with the solution.         */
-static unsigned rng = 4711u;               /* generator state = seed    */
-static double urand(void)                  /* uniform in [-1, 1) */
+/* y[n] = a y[n-1] + (1-a) x[n]: infinite h for 2 multiplications. */
+static double ema_process_sample(ema_filter_t *filter, double new_input)
 {
-    rng = rng * 1103515245u + 12345u;      /* LCG step, mod 2^32 by overflow */
-    return (rng >> 1) / 1073741824.0 - 1.0;  /* 31 bits / 2^30 -> [0,2) - 1 */
+    filter->last_output = filter->coefficient_a * filter->last_output + (1.0 - filter->coefficient_a) * new_input;
+    return filter->last_output;
 }
 
-/* rounding residue (e.g. -1e-17) and -0 printed as 0 */
-/* (cosmetics: keeps the tables readable, "-0.00" would be confusing)   */
-static double nz(double v) { return fabs(v) < 5e-9 ? 0.0 : v; }
+/* Closed forms (solution). MA: rectangle of N values 1/N, s = ramp (n+1)/N
+   up to 1. EMA: h[n+1]/h[n] = a, h[0] = 1-a; s = geometric series. */
+static double ma_impulse_response_formula(int n, int window_length)
+{ return (n >= 0 && n < window_length) ? 1.0 / window_length : 0.0; }
+static double ma_step_response_formula(int n, int window_length)
+{ return n < 0 ? 0.0 : (n < window_length ? (n + 1.0) / window_length : 1.0); }
+static double ema_impulse_response_formula(int n, double coefficient_a)
+{ return n < 0 ? 0.0 : (1.0 - coefficient_a) * pow(coefficient_a, n); }
+static double ema_step_response_formula(int n, double coefficient_a)
+{ return n < 0 ? 0.0 : 1.0 - pow(coefficient_a, n + 1); }
 
-/* first index n with s[n] >= level (-1 if never) */
-/* The tolerance 1e-12 makes a value that is 0.5 in exact arithmetic but
-   0.49999999999 after rounding count as "reached".                     */
-static int first_reach(const double *s, int n, double level)
+/* Own LCG instead of rand(): same numbers on every platform (seed 4711). */
+static unsigned random_generator_state = 4711u;
+static double uniform_random_minus1_to_1(void)
+{
+    random_generator_state = random_generator_state * 1103515245u + 12345u;
+    return (random_generator_state >> 1) / 1073741824.0 - 1.0;
+}
+
+/* prints rounding residue (e.g. -1e-17) and -0 as 0 */
+static double zero_if_rounding_residue(double value) { return fabs(value) < 5e-9 ? 0.0 : value; }
+
+/* first n with s[n] >= level, -1 if never; tolerance so 0.4999999999 counts */
+static int first_index_reaching_level(const double *step_response, int length, double level)
 {
     int i;
-    for (i = 0; i < n; i++) if (s[i] >= level - 1e-12) return i;  /* first hit */
-    return -1;                                                   /* never     */
+    for (i = 0; i < length; i++) if (step_response[i] >= level - 1e-12) return i;
+    return -1;
 }
 
-/* impulse (kind 0) or step (kind 1) response of an MA (N > 0) or an
-   EMA (N == 0, coefficient a), length n, computed by iteration         */
-/* Why by iteration: this is the definition h = S{delta}, s = S{u}; it
-   works for every filter, also when no closed form is known.           */
-static void response(int kind, int N, double a, double *out, int n)
+/* response_kind 0: impulse, 1: step. ma_length > 0: MA, ma_length == 0: EMA */
+static void compute_filter_response(int response_kind, int ma_length, double ema_coefficient,
+                                    double *response_out, int number_of_samples)
 {
-    static ma_t ma;          /* static: 64 doubles would load the stack   */
-    ema_t ema;               /* small, on the stack                       */
+    static ma_filter_t ma_filter;   /* static: keeps the stack small */
+    ema_filter_t ema_filter;
     int i;
-    if (N > 0) ma_init(&ma, N); else ema_init(&ema, a);  /* start at rest */
-    for (i = 0; i < n; i++) {
-        double x = kind == 0 ? (i == 0 ? 1.0 : 0.0) : 1.0; /* delta or step */
-        out[i] = N > 0 ? ma_step(&ma, x) : ema_step(&ema, x); /* one step */
+    if (ma_length > 0) ma_reset_to_rest(&ma_filter, ma_length); else ema_reset_to_rest(&ema_filter, ema_coefficient);
+    for (i = 0; i < number_of_samples; i++) {
+        double input_sample = response_kind == 0 ? (i == 0 ? 1.0 : 0.0) : 1.0;
+        response_out[i] = ma_length > 0 ? ma_process_sample(&ma_filter, input_sample)
+                                        : ema_process_sample(&ema_filter, input_sample);
     }
 }
 
-/* ---- (c) characteristics of an impulse response h[0..n-1] ------------- */
-/* All four numbers come from h alone (no extra simulation):
-     sum h        = DC gain, must be 1 for a smoother (no offset)
-     noise gain   = sum h^2 = output/input variance for white noise
-     D            = sum n h[n] = mean delay (centroid of h)
-     sum (1 - s)  = area between the ideal and the real step response
-   The results come back through pointers (C has one return value).    */
-static void characteristics(const double *h, int n, double *sum, double *ng,
-                            double *D, double *Ds)
+/* All results from h alone; returned through pointers. */
+static void smoother_characteristics(const double *impulse_response, int length,
+                                     double *dc_gain_out, double *noise_gain_out,
+                                     double *mean_delay_out, double *step_error_area_out)
 {
-    double s = 0.0, q = 0.0, d = 0.0, ds = 0.0;  /* accumulators, start 0 */
+    double step_response_value = 0.0, noise_gain_sum = 0.0, mean_delay_sum = 0.0, step_error_sum = 0.0;
     int i;
-    for (i = 0; i < n; i++) {
-        s += h[i];                    /* s = step response s[i]          */
-        q += h[i] * h[i];             /* noise gain  sum h^2             */
-        d += i * h[i];                /* mean delay  sum n h[n]          */
-        ds += 1.0 - s;                /* sum (1 - s[n])                  */
+    for (i = 0; i < length; i++) {
+        step_response_value += impulse_response[i];
+        noise_gain_sum += impulse_response[i] * impulse_response[i];
+        mean_delay_sum += i * impulse_response[i];
+        step_error_sum += 1.0 - step_response_value;
     }
-    *sum = s; *ng = q; *D = d; *Ds = ds;          /* hand back the results */
+    *dc_gain_out = step_response_value; *noise_gain_out = noise_gain_sum;
+    *mean_delay_out = mean_delay_sum; *step_error_area_out = step_error_sum;
 }
 
-/* white-noise test: output variance / input variance (streaming) */
-/* The measured counterpart of the noise gain: if sum h^2 is right, this
-   ratio agrees with it up to the statistical scatter of 20000 samples. */
-static double noise_test(int N, double a, int n)
+/* Measured noise gain: output/input variance for white noise. */
+static double measure_noise_gain_with_white_noise(int ma_length, double ema_coefficient, int number_of_samples)
 {
-    static ma_t ma;
-    ema_t ema;
-    double vx = 0.0, vy = 0.0;                    /* sums of squares in/out */
+    static ma_filter_t ma_filter;
+    ema_filter_t ema_filter;
+    double input_sum_of_squares = 0.0, output_sum_of_squares = 0.0;
     int i;
-    if (N > 0) ma_init(&ma, N); else ema_init(&ema, a);
-    for (i = 0; i < n; i++) {
-        double x = urand(), y = N > 0 ? ma_step(&ma, x) : ema_step(&ema, x);
-        if (i >= 500) { vx += x * x; vy += y * y; }   /* skip start-up */
-        /* (the first samples come out of a filter at rest: not yet
-           stationary; mean is 0, so sum of squares ~ variance)         */
+    if (ma_length > 0) ma_reset_to_rest(&ma_filter, ma_length); else ema_reset_to_rest(&ema_filter, ema_coefficient);
+    for (i = 0; i < number_of_samples; i++) {
+        double input_sample = uniform_random_minus1_to_1(),
+               output_sample = ma_length > 0 ? ma_process_sample(&ma_filter, input_sample)
+                                             : ema_process_sample(&ema_filter, input_sample);
+        if (i >= 500) {      /* skip the start-up of the filter at rest */
+            input_sum_of_squares += input_sample * input_sample;
+            output_sum_of_squares += output_sample * output_sample;
+        }
     }
-    return vy / vx;                               /* variance ratio       */
+    return output_sum_of_squares / input_sum_of_squares;
 }
 
-/* ramp test x[n] = n: returns y[n] - n at n = nend (= -lag) */
-/* The measured counterpart of D: a smoother follows a ramp with a
-   constant lag. nend = 400 is long enough for the EMA start-up to die. */
-static double ramp_test(int N, double a, int nend)
+/* Ramp x[n] = n: returns y - x at the end (negative = lagging). */
+static double measure_ramp_following_error(int ma_length, double ema_coefficient, int last_ramp_index)
 {
-    static ma_t ma;
-    ema_t ema;
-    double y = 0.0;
+    static ma_filter_t ma_filter;
+    ema_filter_t ema_filter;
+    double output_sample = 0.0;
     int i;
-    if (N > 0) ma_init(&ma, N); else ema_init(&ema, a);
-    for (i = 0; i <= nend; i++) y = N > 0 ? ma_step(&ma, (double)i) : ema_step(&ema, (double)i);
-    return y - nend;                              /* negative = lagging    */
+    if (ma_length > 0) ma_reset_to_rest(&ma_filter, ma_length); else ema_reset_to_rest(&ema_filter, ema_coefficient);
+    for (i = 0; i <= last_ramp_index; i++)
+        output_sample = ma_length > 0 ? ma_process_sample(&ma_filter, (double)i)
+                                        : ema_process_sample(&ema_filter, (double)i);
+    return output_sample - last_ramp_index;
 }
 
-/* noise gain of the EMA from its computed impulse response */
-/* (the function the bisection in run() evaluates for every trial a)    */
-static double ema_noise_gain(double a)
+static double ema_noise_gain_for_coefficient(double coefficient_a)
 {
-    static double h[LH];                          /* static: 8 KB array   */
-    double s, q, d, ds;
-    response(0, 0, a, h, LH);                     /* h of the EMA with a  */
-    characteristics(h, LH, &s, &q, &d, &ds);      /* only q is needed     */
-    return q;
+    static double ema_impulse_response[IMPULSE_RESPONSE_LENGTH];
+    double dc_gain, noise_gain, mean_delay, step_error_area;
+    compute_filter_response(0, 0, coefficient_a, ema_impulse_response, IMPULSE_RESPONSE_LENGTH);
+    smoother_characteristics(ema_impulse_response, IMPULSE_RESPONSE_LENGTH,
+                             &dc_gain, &noise_gain, &mean_delay, &step_error_area);
+    return noise_gain;
 }
 
-/* ---- (d) frequency response ------------------------------------------------ */
-
-/* complex division a / b = a * conj(b) / |b|^2 (for y[n] / x[n]) */
-static cplx cdiv(cplx a, cplx b)
+static complex_number_t complex_divide(complex_number_t numerator, complex_number_t denominator)
 {
-    double d = b.re * b.re + b.im * b.im;         /* |b|^2                */
-    cplx r = { (a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d };
-    return r;
+    double denominator_magnitude_squared = denominator.re * denominator.re + denominator.im * denominator.im;
+    complex_number_t quotient = { (numerator.re * denominator.re + numerator.im * denominator.im) / denominator_magnitude_squared,
+                                  (numerator.im * denominator.re - numerator.re * denominator.im) / denominator_magnitude_squared };
+    return quotient;
 }
 
-/* H(Omega) = sum_k h[k] e^{-j Omega k} */
-/* The DTFT of the impulse response, evaluated at ONE frequency. It is the
-   factor that eigen_test() measures -- the two must agree.             */
-static cplx freq_resp(const double *h, int n, double Om)
+/* DTFT of h at one frequency -- must match what eigenfunction_test() measures. */
+static complex_number_t frequency_response_at(const double *impulse_response, int length, double omega)
 {
-    cplx H = { 0.0, 0.0 };                        /* sum starts at 0      */
+    complex_number_t H_of_omega = { 0.0, 0.0 };
     int k;
-    for (k = 0; k < n; k++) {                     /* Euler:               */
-        H.re += h[k] * cos(Om * k);               /* e^{-j phi} =         */
-        H.im -= h[k] * sin(Om * k);               /* cos(phi) - j sin(phi) */
+    for (k = 0; k < length; k++) {                /* e^{-j phi} = cos(phi) - j sin(phi) */
+        H_of_omega.re += impulse_response[k] * cos(omega * k);
+        H_of_omega.im -= impulse_response[k] * sin(omega * k);
     }
-    return H;
+    return H_of_omega;
 }
 
-/* feed x[n] = e^{j Omega n} (as cos and sin through two copies of the
-   filter -- linearity) and print y[n]/x[n] for n = n0..n0+4             */
-/* Why two copies: the filters work with real numbers. Because they are
-   linear with real coefficients, S{cos + j sin} = S{cos} + j S{sin}.
-   Why n0 = 300: the input starts at n = 0, not at -infinity; the ratio
-   is constant only after the start-up has decayed.                     */
-static void eigen_test(const char *name, int N, double a, double Om, int n0)
+/* Feeds e^{j Omega n} as cos and sin through two filter copies (linear, real
+   coefficients) and prints y/x once the start-up has decayed. */
+static void eigenfunction_test(const char *filter_name, int ma_length, double ema_coefficient,
+                               double omega, int first_printed_index)
 {
-    static ma_t mc, ms;                           /* MA copies: cos, sin  */
-    ema_t ec, es;                                 /* EMA copies: cos, sin */
+    static ma_filter_t ma_for_cos_part, ma_for_sin_part;
+    ema_filter_t ema_for_cos_part, ema_for_sin_part;
     int n;
-    if (N > 0) { ma_init(&mc, N); ma_init(&ms, N); }
-    else       { ema_init(&ec, a); ema_init(&es, a); }
-    printf("  %-10s y[n]/x[n] =", name);
-    for (n = 0; n < n0 + 5; n++) {
-        double xc = cos(Om * n), xs = sin(Om * n);   /* Re, Im of x[n]    */
-        cplx x = { xc, xs }, y;
-        y.re = N > 0 ? ma_step(&mc, xc) : ema_step(&ec, xc);  /* S{cos}   */
-        y.im = N > 0 ? ma_step(&ms, xs) : ema_step(&es, xs);  /* S{sin}   */
-        if (n >= n0) {                            /* only after start-up  */
-            cplx r = cdiv(y, x);                  /* should be H(Omega)   */
-            printf(" %.4f%+.4fj", nz(r.re), nz(r.im));
+    if (ma_length > 0) {
+        ma_reset_to_rest(&ma_for_cos_part, ma_length);
+        ma_reset_to_rest(&ma_for_sin_part, ma_length);
+    } else {
+        ema_reset_to_rest(&ema_for_cos_part, ema_coefficient);
+        ema_reset_to_rest(&ema_for_sin_part, ema_coefficient);
+    }
+    printf("  %-10s y[n]/x[n] =", filter_name);
+    for (n = 0; n < first_printed_index + 5; n++) {
+        double input_cos = cos(omega * n), input_sin = sin(omega * n);
+        complex_number_t input_value = { input_cos, input_sin }, output_value;
+        output_value.re = ma_length > 0 ? ma_process_sample(&ma_for_cos_part, input_cos)
+                                         : ema_process_sample(&ema_for_cos_part, input_cos);
+        output_value.im = ma_length > 0 ? ma_process_sample(&ma_for_sin_part, input_sin)
+                                         : ema_process_sample(&ema_for_sin_part, input_sin);
+        if (n >= first_printed_index) {
+            complex_number_t output_over_input = complex_divide(output_value, input_value);
+            printf(" %.4f%+.4fj", zero_if_rounding_residue(output_over_input.re),
+                   zero_if_rounding_residue(output_over_input.im));
         }
     }
     printf("\n");
 }
 
-/* ---- run(): the experiment -------------------------------------------------
-   Called once from setup(). Each block { ... } is one part of the
-   exercise and prints its own section of the output.                    */
-static void run(void)
+static void run_experiment(void)
 {
-    /* static: 3 x 1000 doubles = 24 KB -- too much for the 8 KB stack of
-       the Arduino loop task on the ESP32; static arrays go to RAM.      */
-    static double h[LH], s[LH], h2[LH];
-    const double a16 = 15.0 / 17.0;  /* EMA coefficient for "N = 16":     */
-                                     /* alpha = 2/(N+1) = 2/17, a = 1-alpha */
+    /* static: 24 KB would overflow the 8 KB stack of the ESP32 loop task */
+    static double impulse_response_1[IMPULSE_RESPONSE_LENGTH], impulse_response_3[IMPULSE_RESPONSE_LENGTH],
+                  impulse_response_2[IMPULSE_RESPONSE_LENGTH];
+    const double ema_coefficient_like_ma16 = 15.0 / 17.0;  /* alpha = 2/(N+1) */
     int i, n;
 
-    /* ---- (a) product table ------------------------------------------ */
-    /* The convolution sum y[n] = sum_k x[k] h[n-k] written out as a table:
-       row k = the input sample x[k] times the shifted h, column n = all
-       products that add up to y[n] ("flip and shift" in table form).    */
+    /* ---- (a) product table ---- */
     {
-        double x[4] = { 1, 2, 0, -1 }, hh[3] = { 1, -1, 0.5 }, y[6] = { 0 };
-        int nx = 4, nh = 3, ny = nx + nh - 1, k;  /* output length nx+nh-1 */
-        double sx = 0, sh = 0, sy = 0;            /* sums for the check   */
+        double input_x[4] = { 1, 2, 0, -1 }, impulse_response_h[3] = { 1, -1, 0.5 }, output_y[6] = { 0 };
+        int length_x = 4, length_h = 3, length_y = length_x + length_h - 1, k;
+        double sum_x = 0, sum_h = 0, sum_y = 0;
         printf("(a) table of products x[k] h[n-k]\n      k  x[k] |");
-        for (n = 0; n < ny; n++) printf("  n=%d  ", n);   /* column heads */
+        for (n = 0; n < length_y; n++) printf("  n=%d  ", n);
         printf("\n");
-        for (k = 0; k < nx; k++) {                /* one row per x[k]     */
-            printf("    %3d %5g |", k, x[k]);
-            for (n = 0; n < ny; n++) {            /* one cell per y[n]    */
-                if (n - k >= 0 && n - k < nh) {      /* h[n-k] exists */
-                    double p = x[k] * hh[n - k];     /* one product   */
-                    y[n] += p;                       /* column sum    */
-                    printf(" %6.2f", nz(p));
-                } else printf("      .");            /* outside of h  */
+        for (k = 0; k < length_x; k++) {
+            printf("    %3d %5g |", k, input_x[k]);
+            for (n = 0; n < length_y; n++) {
+                if (n - k >= 0 && n - k < length_h) {    /* h[n-k] exists */
+                    double product = input_x[k] * impulse_response_h[n - k];
+                    output_y[n] += product;
+                    printf(" %6.2f", zero_if_rounding_residue(product));
+                } else printf("      .");
             }
             printf("\n");
         }
-        printf("    y[n]       |");               /* column sums = y[n]   */
-        for (n = 0; n < ny; n++) printf(" %6.2f", nz(y[n]));
+        printf("    y[n]       |");
+        for (n = 0; n < length_y; n++) printf(" %6.2f", zero_if_rounding_residue(output_y[n]));
         printf("\n");
-        /* sum check: sum_n y[n] = (sum x) (sum h) -- every product
-           x[k] h[m] appears exactly once in the table                   */
-        for (i = 0; i < nx; i++) sx += x[i];
-        for (i = 0; i < nh; i++) sh += hh[i];
-        for (i = 0; i < ny; i++) sy += y[i];
-        printf("    sum y = %g,  sum x * sum h = %g * %g = %g\n", sy, sx, sh, sx * sh);
+        for (i = 0; i < length_x; i++) sum_x += input_x[i];
+        for (i = 0; i < length_h; i++) sum_h += impulse_response_h[i];
+        for (i = 0; i < length_y; i++) sum_y += output_y[i];
+        printf("    sum y = %g,  sum x * sum h = %g * %g = %g\n", sum_y, sum_x, sum_h, sum_x * sum_h);
     }
 
-    /* ---- (b) impulse and step responses by iteration ------------------ */
-    /* MA16 and the EMA with alpha = 2/17 are the two filters compared
-       throughout the sheet ("same smoothing" in the classical rule).     */
+    /* ---- (b) impulse and step responses by iteration ---- */
     {
-        const int N = 16, NP = 40;               /* MA length, # of samples */
-        double hm[40], sm[40], he[40], se[40];   /* h, s of MA and EMA      */
-        double dev = 0.0;                        /* max |iteration-formula| */
-        response(0, N, 0, hm, NP);  response(1, N, 0, sm, NP);   /* MA16 */
-        response(0, 0, a16, he, NP); response(1, 0, a16, se, NP); /* EMA */
+        const int ma_length = 16, samples_computed = 40;
+        double ma_impulse_response[40], ma_step_response[40], ema_impulse_response[40], ema_step_response[40];
+        double max_deviation = 0.0;
+        compute_filter_response(0, ma_length, 0, ma_impulse_response, samples_computed);
+        compute_filter_response(1, ma_length, 0, ma_step_response, samples_computed);
+        compute_filter_response(0, 0, ema_coefficient_like_ma16, ema_impulse_response, samples_computed);
+        compute_filter_response(1, 0, ema_coefficient_like_ma16, ema_step_response, samples_computed);
         printf("\n(b) responses by iteration, MA16 and EMA a = 15/17\n");
         printf("     n    h_MA     s_MA     h_EMA    s_EMA\n");
-        for (n = 0; n < 24; n++)                 /* the table to read from */
-            printf("    %2d  %.5f  %.5f  %.5f  %.5f\n", n, hm[n], sm[n], he[n], se[n]);
-        for (n = 0; n < NP; n++) {               /* compare with formulas  */
-            double d[4] = { hm[n] - h_ma_formula(n, N), sm[n] - s_ma_formula(n, N),
-                            he[n] - h_ema_formula(n, a16), se[n] - s_ema_formula(n, a16) };
-            for (i = 0; i < 4; i++) if (fabs(d[i]) > dev) dev = fabs(d[i]);
+        for (n = 0; n < 24; n++)
+            printf("    %2d  %.5f  %.5f  %.5f  %.5f\n", n, ma_impulse_response[n], ma_step_response[n],
+                   ema_impulse_response[n], ema_step_response[n]);
+        for (n = 0; n < samples_computed; n++) {
+            double deviations[4] = {
+                ma_impulse_response[n]  - ma_impulse_response_formula(n, ma_length),
+                ma_step_response[n]     - ma_step_response_formula(n, ma_length),
+                ema_impulse_response[n] - ema_impulse_response_formula(n, ema_coefficient_like_ma16),
+                ema_step_response[n]    - ema_step_response_formula(n, ema_coefficient_like_ma16) };
+            for (i = 0; i < 4; i++) if (fabs(deviations[i]) > max_deviation) max_deviation = fabs(deviations[i]);
         }
-        printf("    max |iteration - closed form| over n = 0..%d: %.2e\n", NP - 1, dev);
-        /* 50 % / 90 % points of the step responses (rise time measures) */
+        printf("    max |iteration - closed form| over n = 0..%d: %.2e\n", samples_computed - 1, max_deviation);
         printf("    MA16      : 50%% at n = %2d, 90%% at n = %2d\n",
-               first_reach(sm, NP, 0.5), first_reach(sm, NP, 0.9));
+               first_index_reaching_level(ma_step_response, samples_computed, 0.5),
+               first_index_reaching_level(ma_step_response, samples_computed, 0.9));
         printf("    EMA 15/17 : 50%% at n = %2d, 90%% at n = %2d\n",
-               first_reach(se, NP, 0.5), first_reach(se, NP, 0.9));
-        ap_size(60, 12);                         /* plot 60 x 12 characters */
-        ap_plot2(sm, se, NP, "(b) step responses: MA16 (*), EMA 15/17 (o)");
+               first_index_reaching_level(ema_step_response, samples_computed, 0.5),
+               first_index_reaching_level(ema_step_response, samples_computed, 0.9));
+        ap_size(60, 12);
+        ap_plot2(ma_step_response, ema_step_response, samples_computed, "(b) step responses: MA16 (*), EMA 15/17 (o)");
     }
 
-    /* ---- (c) noise gain, mean delay, ramp lag ------------------------- */
-    /* For each filter: the numbers computed from h (characteristics) next
-       to the measured ones (noise_test, ramp_test) -- theory and
-       experiment in one line.                                            */
+    /* ---- (c) noise gain, mean delay, ramp lag: computed from h vs measured ---- */
     {
-        double sum, ng, D, Ds;
-        int N;
+        double dc_gain, noise_gain, mean_delay, step_error_area;
+        int ma_length;
         printf("\n(c) characteristics (from the computed impulse responses)\n");
         printf("    filter      sum h   noise gain  meas.(noise)  D=sum n h  sum(1-s)  ramp lag\n");
-        response(0, 16, 0, h, LH);               /* h of MA16 (LH samples) */
-        characteristics(h, LH, &sum, &ng, &D, &Ds);
+        compute_filter_response(0, 16, 0, impulse_response_1, IMPULSE_RESPONSE_LENGTH);
+        smoother_characteristics(impulse_response_1, IMPULSE_RESPONSE_LENGTH,
+                                 &dc_gain, &noise_gain, &mean_delay, &step_error_area);
         printf("    MA16       %.4f    %.5f     %.5f      %7.3f   %7.3f   %7.3f\n",
-               sum, ng, noise_test(16, 0, 20000), D, Ds, -ramp_test(16, 0, 400));
-        response(0, 0, a16, h, LH);              /* h of the EMA          */
-        characteristics(h, LH, &sum, &ng, &D, &Ds);
+               dc_gain, noise_gain, measure_noise_gain_with_white_noise(16, 0, 20000), mean_delay, step_error_area,
+               -measure_ramp_following_error(16, 0, 400));
+        compute_filter_response(0, 0, ema_coefficient_like_ma16, impulse_response_1, IMPULSE_RESPONSE_LENGTH);
+        smoother_characteristics(impulse_response_1, IMPULSE_RESPONSE_LENGTH,
+                                 &dc_gain, &noise_gain, &mean_delay, &step_error_area);
         printf("    EMA 15/17  %.4f    %.5f     %.5f      %7.3f   %7.3f   %7.3f\n",
-               sum, ng, noise_test(0, a16, 20000), D, Ds, -ramp_test(0, a16, 400));
+               dc_gain, noise_gain, measure_noise_gain_with_white_noise(0, ema_coefficient_like_ma16, 20000), mean_delay,
+               step_error_area, -measure_ramp_following_error(0, ema_coefficient_like_ma16, 400));
 
-        /* EMA with the noise gain of MA_N: bisection on a */
-        /* Fair comparison: which EMA smooths noise exactly as well as
-           MA_N? Then compare their delays. Bisection because NG(a) is
-           monotonic in a and we only need a function evaluation.         */
+        /* Which EMA smooths noise exactly as well as MA_N? NG(a) is monotonic. */
         printf("\n    EMA with the noise gain of MA_N (bisection on a)\n");
         printf("      N   NG(MA)    D(MA)   a (bisection)  (N-1)/(N+1)   D(EMA)\n");
-        for (N = 4; N <= 32; N *= 2) {           /* N = 4, 8, 16, 32      */
-            double lo = 0.0, hi = 0.999, am = 0.5, dm;  /* search interval */
-            int it;
-            response(0, N, 0, h, LH);            /* the MA_N reference    */
-            characteristics(h, LH, &sum, &ng, &D, &Ds);  /* -> ng, D      */
-            for (it = 0; it < 40; it++) {         /* NG(a) decreases with a */
-                am = 0.5 * (lo + hi);             /* middle of the interval */
-                /* EMA still noisier than MA_N -> the solution has a
-                   larger a: move lo up; otherwise move hi down.
-                   40 halvings: interval width 2^-40                     */
-                if (ema_noise_gain(am) > ng) lo = am; else hi = am;
+        for (ma_length = 4; ma_length <= 32; ma_length *= 2) {
+            double a_lower = 0.0, a_upper = 0.999, a_middle = 0.5, ema_mean_delay;
+            int bisection_iteration;
+            compute_filter_response(0, ma_length, 0, impulse_response_1, IMPULSE_RESPONSE_LENGTH);
+            smoother_characteristics(impulse_response_1, IMPULSE_RESPONSE_LENGTH,
+                                 &dc_gain, &noise_gain, &mean_delay, &step_error_area);
+            for (bisection_iteration = 0; bisection_iteration < 40; bisection_iteration++) {
+                a_middle = 0.5 * (a_lower + a_upper);
+                /* EMA still noisier than MA_N -> the solution has a larger a */
+                if (ema_noise_gain_for_coefficient(a_middle) > noise_gain) a_lower = a_middle; else a_upper = a_middle;
             }
-            response(0, 0, am, h2, LH);           /* EMA with the found a  */
-            characteristics(h2, LH, &sum, &ng, &dm, &Ds);  /* its delay dm */
-            printf("     %2d   %.5f  %6.3f   %.8f     %.8f    %6.3f\n", N, 1.0 / N, D,
-                   am, (N - 1.0) / (N + 1.0), dm); /* compare a with law   */
+            compute_filter_response(0, 0, a_middle, impulse_response_2, IMPULSE_RESPONSE_LENGTH);
+            smoother_characteristics(impulse_response_2, IMPULSE_RESPONSE_LENGTH,
+                                 &dc_gain, &noise_gain, &ema_mean_delay, &step_error_area);
+            printf("     %2d   %.5f  %6.3f   %.8f     %.8f    %6.3f\n", ma_length, 1.0 / ma_length, mean_delay,
+                   a_middle, (ma_length - 1.0) / (ma_length + 1.0), ema_mean_delay);
         }
     }
 
-    /* ---- (d) eigenfunction and |H| ------------------------------------ */
-    /* Omega = 2 pi/30: on the 60-tooth wheel (one sample per 6 deg) this
-       is 2 periods per revolution = the 2nd engine order, the speed ripple
-       caused by the 4-cylinder combustions.                             */
+    /* ---- (d) eigenfunction and |H|; Omega = 2 pi/30 = 2nd engine order
+       on the 60-tooth wheel (one sample per tooth) ---- */
     {
-        double Om = 2.0 * M_PI / 30.0;
-        int ord;
+        double omega_2nd_order = 2.0 * M_PI / 30.0;
+        int engine_order;
         printf("\n(d) x[n] = exp(j Omega n), Omega = 2 pi/30 (2nd engine order)\n");
-        eigen_test("MA16", 16, 0, Om, 300);      /* measured y/x ...       */
-        eigen_test("MA30", 30, 0, Om, 300);
-        eigen_test("EMA 15/17", 0, a16, Om, 300);
-        printf("    H(Omega) = sum h[k] e^{-j Omega k}:\n");   /* ... vs DTFT */
-        response(0, 16, 0, h, LH);               /* keep h of MA16 in h    */
+        eigenfunction_test("MA16", 16, 0, omega_2nd_order, 300);
+        eigenfunction_test("MA30", 30, 0, omega_2nd_order, 300);
+        eigenfunction_test("EMA 15/17", 0, ema_coefficient_like_ma16, omega_2nd_order, 300);
+        printf("    H(Omega) = sum h[k] e^{-j Omega k}:\n");
+        compute_filter_response(0, 16, 0, impulse_response_1, IMPULSE_RESPONSE_LENGTH);
         {
-            cplx H = freq_resp(h, LH, Om);
-            printf("  MA16      H = %.4f%+.4fj  |H| = %.4f\n", nz(H.re), nz(H.im), hypot(H.re, H.im));
+            complex_number_t H_of_omega = frequency_response_at(impulse_response_1, IMPULSE_RESPONSE_LENGTH, omega_2nd_order);
+            printf("  MA16      H = %.4f%+.4fj  |H| = %.4f\n", zero_if_rounding_residue(H_of_omega.re),
+                   zero_if_rounding_residue(H_of_omega.im), hypot(H_of_omega.re, H_of_omega.im));
         }
-        response(0, 30, 0, h2, LH);              /* h of MA30 in h2        */
+        compute_filter_response(0, 30, 0, impulse_response_2, IMPULSE_RESPONSE_LENGTH);
         {
-            cplx H = freq_resp(h2, LH, Om);
-            printf("  MA30      H = %.4f%+.4fj  |H| = %.2e\n", nz(H.re), nz(H.im), hypot(H.re, H.im));
+            complex_number_t H_of_omega = frequency_response_at(impulse_response_2, IMPULSE_RESPONSE_LENGTH, omega_2nd_order);
+            printf("  MA30      H = %.4f%+.4fj  |H| = %.2e\n", zero_if_rounding_residue(H_of_omega.re),
+                   zero_if_rounding_residue(H_of_omega.im), hypot(H_of_omega.re, H_of_omega.im));
         }
-        response(0, 0, a16, s, LH);              /* h of the EMA in s      */
+        compute_filter_response(0, 0, ema_coefficient_like_ma16, impulse_response_3, IMPULSE_RESPONSE_LENGTH);
         {
-            cplx H = freq_resp(s, LH, Om);
-            printf("  EMA 15/17 H = %.4f%+.4fj  |H| = %.4f\n", nz(H.re), nz(H.im), hypot(H.re, H.im));
+            complex_number_t H_of_omega = frequency_response_at(impulse_response_3, IMPULSE_RESPONSE_LENGTH, omega_2nd_order);
+            printf("  EMA 15/17 H = %.4f%+.4fj  |H| = %.4f\n", zero_if_rounding_residue(H_of_omega.re),
+                   zero_if_rounding_residue(H_of_omega.im), hypot(H_of_omega.re, H_of_omega.im));
         }
-        /* |H| at the engine orders 1..6: order m = m periods per
-           revolution = m periods per 60 samples -> Omega = 2 pi m / 60.
-           Uses the three impulse responses kept in h, h2, s above.      */
+        /* engine order m = m periods per 60 samples: Omega = 2 pi m / 60 */
         printf("\n    |H| at the engine orders (60 samples per revolution)\n");
         printf("    order  Omega    MA16    MA30    EMA 15/17\n");
-        for (ord = 1; ord <= 6; ord++) {
-            double O = 2.0 * M_PI * ord / 60.0;
-            cplx A = freq_resp(h, LH, O), B = freq_resp(h2, LH, O), C = freq_resp(s, LH, O);
-            printf("     %d    %.4f   %.4f  %.4f  %.4f\n", ord, O, hypot(A.re, A.im),
-                   hypot(B.re, B.im), hypot(C.re, C.im));
+        for (engine_order = 1; engine_order <= 6; engine_order++) {
+            double omega_of_order = 2.0 * M_PI * engine_order / 60.0;
+            complex_number_t H_ma16 = frequency_response_at(impulse_response_1, IMPULSE_RESPONSE_LENGTH, omega_of_order),
+                             H_ma30 = frequency_response_at(impulse_response_2, IMPULSE_RESPONSE_LENGTH, omega_of_order),
+                             H_ema  = frequency_response_at(impulse_response_3, IMPULSE_RESPONSE_LENGTH, omega_of_order);
+            printf("     %d    %.4f   %.4f  %.4f  %.4f\n", engine_order, omega_of_order, hypot(H_ma16.re, H_ma16.im),
+                   hypot(H_ma30.re, H_ma30.im), hypot(H_ema.re, H_ema.im));
         }
     }
 }
 
-/* ---- Arduino entry points ----------------------------------------------------
-   The whole program runs ONCE in setup(); loop() is empty. The ESP32 is
-   used as a "C computer", not as a real-time controller.                 */
+/* Runs once in setup(); the ESP32 is used as a "C computer". */
 void setup()
 {
-    Serial.begin(115200);    /* open the Serial Monitor connection        */
-    delay(100);              /* let the UART settle, nothing gets lost    */
-    run();                   /* the experiment                            */
-    printf("\ndone.\n");     /* end marker: everything above is complete  */
+    Serial.begin(115200);
+    delay(100);              /* let the UART settle */
+    run_experiment();
+    printf("\ndone.\n");
 }
 
-void loop() {}               /* nothing to do afterwards                  */
+void loop() {}
