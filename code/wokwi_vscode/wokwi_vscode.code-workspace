@@ -12,6 +12,8 @@
     { "path": "sheet04_quant" },
     { "path": "sheet05_alias_esp32" },
     { "path": "sheet05_alias_uno" },
+    { "path": "sheet05_antialias" },
+    { "path": "sheet05_recon" },
     { "path": "sheet08_knockfft" },
     { "path": "sheet08_unofft" },
     { "path": "sheet09_resonator" },

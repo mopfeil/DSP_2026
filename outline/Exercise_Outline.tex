@@ -71,9 +71,9 @@ from these signals. Sheet 12 (knock detection) assembles all parts.
   \item Sheet 0 (\emph{Getting started}, 45\,min): blink + serial CSV and
     the engine simulator chip on Wokwi; compile/run/upload/download on
     JSLinux as an optional bonus exercise. The JSLinux bonus of Sheet 2
-    repeats the setup in a short section; Sheet 5 (first mandatory
+    repeats the setup in a short section; Sheet 6 (first mandatory
     JSLinux sheet) starts with the same setup section for everybody.
-    Sheets 3 and 4 run their C programs on a Wokwi ESP32 without circuit.
+    Sheets 3--5 run their C programs on a Wokwi ESP32 without circuit.
 \end{itemize}
 
 \subsection*{Sheet format}
@@ -94,7 +94,7 @@ optional challenge. Solutions in the same \texttt{.tex} file, switched by
 2 & Systems & Lambda loop with delay (bonus: black-box property tests, engine dynamics) & x & (x)\\
 3 & LTI Systems & Convolution, impulse/step response, moving-average RPM & x & \\
 4 & Sampling & ADC sampling, quantisation SNR, time vs.\ angle domain & x & \\
-5 & Nyquist & Aliasing of knock frequencies, anti-aliasing filter & x & x\\
+5 & Nyquist & Aliasing of knock frequencies, anti-aliasing filter & x & \\
 6 & Fourier & Fourier series of crank signal, engine orders & & x\\
 7 & Laplace & Knock sensor as resonator, RC filter, step responses & & x\\
 8 & DFT/FFT & Own radix-2 FFT, windowing, leakage, cost & x & x\\
@@ -105,9 +105,9 @@ optional challenge. Solutions in the same \texttt{.tex} file, switched by
 \bottomrule
 \end{tabularx}
 \end{center}
-(x) = optional bonus exercise only. Sheets 0--4 are
-Wokwi-only (Sheets~3 and 4 run their C programs on an ESP32 without circuit);
-JSLinux becomes mandatory from Sheet~5 on.
+(x) = optional bonus exercise only. Sheets 0--5 are
+Wokwi-only (Sheets~3--5 run their C programs on an ESP32 without circuit);
+JSLinux becomes mandatory from Sheet~6 on.
 
 %=====================================================================
 \section{Sheet 1 -- The ECU Sees Only Signals}
@@ -248,14 +248,16 @@ Goals: sampling theorem, aliasing, reconstruction, anti-aliasing filters.
 
 \exercise{5.2}{Aliasing made visible}{\W}{
   \item Uno ADC (max.\ about 9\,kHz achievable) samples the knock chip at
-    6, 8, 11\,kHz resonance: observe the apparent frequency in the CSV;
-    switch to ESP32 with higher $f_s$.}
+    6, 8, 11\,kHz resonance: the sketch averages the spectra of the knock
+    and valve bursts itself and prints the apparent frequencies; switch to
+    ESP32 with higher $f_s$.}
 
-\exercise{5.3}{Reconstruction and anti-aliasing}{\J}{
+\exercise{5.3}{Reconstruction and anti-aliasing}{\W}{
   \item Sinc interpolation vs.\ zero-order hold vs.\ linear interpolation;
     reconstruction error.
   \item Simulate an RC (and 2nd-order) anti-aliasing filter before
-    sampling; residual alias power vs.\ filter order.}
+    sampling; residual alias power vs.\ filter order. Two ESP32 programs
+    without circuit.}
 
 %=====================================================================
 \section{Sheet 6 -- Fourier}

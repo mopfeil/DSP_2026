@@ -13,30 +13,29 @@
 \end{itemize}
 \end{goals}
 
-\section*{Setup: JSLinux}
-From this sheet on, the lab exercises also run in JSLinux, a Linux system in
-the browser. Sheets~0--4 ran entirely in Wokwi; if you have not done the JSLinux bonus
-exercises of Sheets~0--2, set it up now (about \SI{10}{min}):
+\section*{Setup: Wokwi for VS Code}
+All lab exercises of this sheet run in Wokwi, like those of Sheets~3 and 4.
+\begingroup\sloppy
 \begin{enumerate}
-  \item Open \url{https://bellard.org/jslinux}, start the \emph{x86 Alpine
-    Linux} (console) virtual machine and check the compiler with
-    \texttt{gcc --version} (or \texttt{tcc -v}).
-  \item Upload the course headers \texttt{engine\_signals.h},
-    \texttt{asciiplot.h}, \texttt{csvio.h} (\codefile{common/}) and the
-    files of the exercise (e.g.\ \codefile{jslinux/sheet05/}) with the
-    upload button below the terminal; check with \texttt{ls} that they arrived.
-    Headers and program must be in the same directory.
-  \item Compile and run, e.g.
-\begin{lstlisting}[style=shell]
-gcc -O2 -o recon recon.c -lm
-./recon
-\end{lstlisting}
-  \item The VM forgets all files when the page is reloaded: keep your sources
-    on your own computer and upload them again. Text from Wokwi (Serial
-    Monitor) gets into the VM with \texttt{cat > data.csv}, paste,
-    \texttt{Ctrl-D}; \texttt{export\_file data.csv} downloads a file from
-    the VM to your computer.
+  \item In VS Code open the workspace \texttt{sheet05.code-workspace} in
+    \codefile{wokwi\_vscode/}. It contains the four projects of this sheet:
+    \texttt{sheet05\_alias\_uno} and \texttt{sheet05\_alias\_esp32}
+    (Exercise~5.2, with the engine-sim chip), \texttt{sheet05\_recon} and
+    \texttt{sheet05\_antialias} (Exercise~5.3, ESP32 without circuit, used as
+    a small C computer). The programs are in \texttt{src/sketch.ino}; the
+    headers they need are copies in \texttt{src/}.
+  \item Complete the \texttt{TODO}s, build (\emph{PlatformIO: Build}) and start
+    the simulator (\texttt{F1} $\to$ \emph{Wokwi: Start Simulator}; in the
+    workspace choose the project's \texttt{wokwi.toml}). The two programs of
+    Exercise~5.3 run once in \texttt{setup()} and end with the line
+    \texttt{done.}; the sketches of Exercise~5.2 record and analyse one block
+    after the other until you stop the simulation.
+  \item The ESP32 computes \texttt{float} in hardware and \texttt{double} in
+    software. The programs of Exercise~5.3 therefore never store the finely
+    sampled ``analog'' signals but compute every value where it is needed,
+    and they need some seconds in the simulator.
 \end{enumerate}
+\endgroup
 
 \section*{Background}
 
@@ -145,98 +144,116 @@ replaces a high $f_s$ by a demanding analog filter.
 
 %-------------------------------------------------------------------------
 \begin{exercise}{Aliasing made visible}{\Wokwi}
+\begingroup\sloppy
 Two projects record the \texttt{KNOCK} output of the engine-sim chip (knock
 probability \SI{100}{\%}, \SI{3000}{rpm}) together with the ground-truth
-outputs \texttt{KNK} (HIGH during a knock burst) and \texttt{TDC}, and print
-blocks of CSV lines \texttt{n,adc,knk,tdc}:
-\codefile{wokwi/sheet05\_alias\_uno/} (Uno, Timer1 ISR, 512 samples per
-block) and \codefile{wokwi/sheet05\_alias\_esp32/} (ESP32, deadline loop,
-2500 samples per block). The JSLinux program
-\codefile{jslinux/sheet05/alias\_scan.c} cuts out every knock burst (from the
-rising KNK edge, $4\tau$) and every valve burst (TDC $+90^\circ$, $5\tau$),
-averages the spectra $|X(f)|^2$ of the segments and lists the peaks.
+outputs \texttt{KNK} (HIGH during a knock burst) and \texttt{TDC}: the Uno
+project \codefile{wokwi/sheet05\_alias\_uno/} (Timer1 ISR, 512 samples per
+block) and the ESP32 project \codefile{wokwi/sheet05\_alias\_esp32/}
+(deadline loop, 2500 samples per block). After every block the sketch cuts out every knock
+burst (from the rising KNK edge, $4\tau$) and every valve burst (TDC
+$+90^\circ$, $5\tau$), averages the spectra $|X(f)|^2$ of the segments over
+all blocks so far (\texttt{burst\_spectrum.h}, given) and prints the largest
+peaks.
+\par\endgroup
 \begin{tasks}
-  \item Uno: the sampling period is \texttt{TS\_US = DIV}$\times$\SI{20}{\micro
-    s} (default \texttt{DIV = 10}, \SI{5}{kHz}). Compute \texttt{OCR1A}
-    (prescaler 8) and complete the ISR (store KNK in bit 14, TDC in bit 15).
-    Why does the sketch disable the Timer0 interrupt during acquisition?
-  \item Copy at least three blocks from the Serial Monitor into
-    \texttt{uno.csv}, implement \texttt{alias\_freq()} and the start index
-    of the valve burst in \texttt{alias\_scan.c} and run
-    \texttt{./alias\_scan uno.csv 5000 10}. Compare the spectral peaks with
-    Exercise~5.1. Look at one knock burst in the CSV: how many oscillation
-    periods do you see, and of which frequency? Repeat with \texttt{DIV = 6}
-    (\SI{8.33}{kHz}). Check with the logic analyzer that the sample marker
-    (D0) is still regular.
-  \item ESP32: complete the deadline loop (\texttt{TS\_US = 40}, \SI{25}{kHz})
-    and verify that no sample is late. Analyse with
-    \texttt{./alias\_scan esp.csv 25000 12}. Then set \texttt{TS\_US = 60}
-    (\SI{16.67}{kHz}). Why is this particularly dangerous for a knock
-    detector that integrates the energy in a band around \SI{6.5}{kHz}?
+  \item Uno: the sampling period is \texttt{SAMPLING\_PERIOD\_US} $=$
+    \texttt{CHIP\_UPDATES\_PER\_SAMPLE}$\times$\SI{20}{\micro s} (default 10,
+    i.e.\ \SI{5}{kHz}). Compute \texttt{OCR1A} (prescaler 8) and complete the
+    ISR (KNK in bit 14, TDC in bit 15). Why does the sketch disable the Timer0
+    interrupt during acquisition?
+  \item Implement \texttt{alias\_frequency\_hz()} (the sketch prints its
+    predictions at the start) and the first sample of the valve burst in
+    \texttt{analyse\_recorded\_block()}. Let the sketch run for at least five
+    blocks and compare the spectral peaks with the predictions and with
+    Exercise~5.1. The sketch also prints the first knock burst as a text plot:
+    how many oscillation periods do you see, and of which frequency? Repeat
+    with \texttt{CHIP\_UPDATES\_PER\_SAMPLE = 6} (\SI{8.33}{kHz}). Check with
+    the logic analyzer (D0, \texttt{wokwi.vcd}) that the sample marker is
+    still regular.
+  \item ESP32: complete the deadline loop in \texttt{record\_block()}
+    (\texttt{SAMPLING\_PERIOD\_US = 40}, \SI{25}{kHz}), copy
+    \texttt{alias\_frequency\_hz()} and the valve-burst start from your Uno
+    sketch, verify that no sample is late and compare the peaks with the
+    predictions. Then set \texttt{SAMPLING\_PERIOD\_US = 60} (\SI{16.67}{kHz}).
+    Why is this particularly dangerous for a knock detector that integrates
+    the energy in a band around \SI{6.5}{kHz}?
   \item Why must the sampling period be a multiple of \SI{20}{\micro s}?
     Consider the Uno at exactly \SI{8}{kHz} (\SI{125}{\micro s}): determine
     the sequence of time offsets between the ADC instants and the last chip
     update, its effect on the SNR (Exercise~4.1\,e) and a value of the chip
     attribute \texttt{fs\_khz} in \texttt{diagram.json} that fixes the
     problem.
-  \item \texttt{./alias\_scan sim 5000 10} simulates the chip and the ADC
-    (``virtual Wokwi'', also writes \texttt{alias\_sim.csv}). Compare its
-    peaks with your Wokwi measurement.
 \end{tasks}
 \begin{hint}
-The UART transmits about 11.5 characters per ms: printing a CSV line per
-sample is impossible at kHz rates, therefore samples are buffered in RAM
-(Uno: 512 samples = \SI{1}{KB} of its \SI{2}{KB}). Wokwi is not
-cycle-accurate for the ESP32 -- if \texttt{late} is not 0, increase
-\texttt{TS\_US} to the next multiple of 20.
+The UART transmits about 11.5 characters per ms: printing a line per sample
+is impossible at kHz rates, therefore a block is first recorded in RAM (Uno:
+512 samples = \SI{1}{KB} of its \SI{2}{KB}) and analysed afterwards. For the
+same reason the Uno evaluates the spectrum at only 51 frequencies between 0
+and $f_s/2$ (\SI{50}{Hz} apart at \SI{5}{kHz}). Wokwi is not cycle-accurate
+for the ESP32 -- if the late count is not 0, increase
+\texttt{SAMPLING\_PERIOD\_US} to the next multiple of 20.
 \end{hint}
 \end{exercise}
 
 \begin{solution}
-a) $\texttt{OCR1A}=2\cdot\texttt{TS\_US}-1=399$ (\SI{2}{MHz} timer clock).
-\inputcode[firstline=32,lastline=53]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+a) $\texttt{OCR1A}=2\cdot\texttt{SAMPLING\_PERIOD\_US}-1=399$ (\SI{2}{MHz}
+timer clock).
+\inputcode[firstline=47,lastline=76]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
 The Timer0 overflow ISR (\texttt{millis()}, every \SI{1.024}{ms}, a few
 \si{\micro s} long) can delay the Timer1 ISR, i.e.\ cause sampling jitter
 (Sheet~4); the Timer1 ISR itself starts with a constant latency.
 
-b) Results of the virtual Wokwi (\texttt{sim}, 400\,ms, 39 knock and 38 valve
-bursts); your Wokwi recording should agree within the resolution:
+b) Folding rule and valve-burst start:
+\inputcode[firstline=84,lastline=90]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+\inputcode[firstline=112,lastline=113]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+Peaks after ten blocks (PC emulation of the sketches with the same engine
+model; your Wokwi run should agree within the frequency resolution):
 \begin{center}\small
 \begin{tabular}{@{}lcccc@{}}\toprule
  & \multicolumn{2}{c}{predicted (5.1)} & \multicolumn{2}{c}{measured peaks}\\
 $f_s$ [kHz] & knock modes & valve & knock bursts & valve bursts\\\midrule
-5 (Uno)       & 1.5 / 0.5      & 2.0   & 1.51, 0.255 (34\,\%)  & 1.78, 0.98 (83\,\%)\\
-8.33 (Uno)    & 1.833 / 2.167  & 0.333 & 1.85                  & 0.367\\
-25 (ESP32)    & 6.5 / 10.5     & 8.0   & 6.50, 10.525 (24\,\%) & 8.025\\
-16.67 (ESP32) & 6.5 / 6.167    & 8.0   & 6.483                 & 8.183\\\bottomrule
+5 (Uno)       & 1.5 / 0.5      & 2.0   & 1.50, 0.25 (39\,\%)  & 2.10, 0.40 (34\,\%)\\
+8.33 (Uno)    & 1.833 / 2.167  & 0.333 & 1.833                & 0.417, 1.00 (36\,\%)\\
+25 (ESP32)    & 6.5 / 10.5     & 8.0   & 6.50, 10.525 (24\,\%) & 8.00\\
+16.67 (ESP32) & 6.5 / 6.167    & 8.0   & 6.483                & 8.10\\\bottomrule
 \end{tabular}
 \end{center}
-(all values in kHz; percentages: power relative to the largest peak). At \SI{5}{kHz} the
-\SI{6.5}{kHz} knock appears at \SI{1.5}{kHz}: a burst of $4\tau=\SI{3.2}{ms}$
-(16 samples) shows about 5 periods of \SI{1.5}{kHz}, i.e.\ the ``wrong''
+(all values in kHz; percentages: power relative to the largest peak; ten
+blocks contain about 100 knock and 85 valve bursts at \SI{5}{kHz}.) At
+\SI{5}{kHz} the \SI{6.5}{kHz} knock appears at \SI{1.5}{kHz}: the text plot
+shows the KNK pin HIGH for $3\tau=\SI{2.4}{ms}$ (12 samples) and an
+oscillation with about 3.3 samples per period, i.e.\ 3--4 periods of
+\SI{1.5}{kHz} (about 5 in the whole \SI{3.2}{ms} segment): the ``wrong''
 frequency is clearly visible in the time signal. The second peak (alias of
-\SI{10.5}{kHz} at \SI{0.5}{kHz}) is shifted to \SI{255}{Hz} because the
-segment of only \SI{3.2}{ms} resolves no better than $\approx1/\SI{3.2}{ms}\approx\SI{300}{Hz}$
-and the combustion vibration adds low-frequency content. The valve burst
-segments (\SI{2}{ms}, 10 samples) have $\approx\SI{500}{Hz}$ resolution; the
-peak at \SI{1.78}{kHz} instead of \SI{2.0}{kHz} and the side peak result from
-the overlap with the mirrored component at $f_s-\SI{2}{kHz}=\SI{3}{kHz}$. At
-\SI{8.33}{kHz} the two knock aliases (\SI{333}{Hz} apart) merge into one peak
-at \SI{1.85}{kHz}, and the \SI{8}{kHz} valve burst looks like a slow
-\SI{0.33}{kHz} transient. The Uno at \SI{8.33}{kHz} works only because the
-CPU does nothing but sampling during the block ($\approx\SI{112}{\micro s}$ of
-every \SI{120}{\micro s}); D0 must show regular \SI{120}{\micro s} steps.
+\SI{10.5}{kHz} at \SI{0.5}{kHz}) is shifted to \SI{250}{Hz} because the
+segment of only \SI{3.2}{ms} resolves no better than
+$\approx1/\SI{3.2}{ms}\approx\SI{300}{Hz}$ and the combustion vibration adds
+low-frequency content. The valve segments (\SI{2}{ms}, 10 samples) have
+$\approx\SI{500}{Hz}$ resolution; the peak lies at \SI{2.1}{kHz} instead of
+\SI{2.0}{kHz} because it overlaps with the mirrored component at
+$f_s-\SI{2}{kHz}=\SI{3}{kHz}$, and the short, strongly decaying segment leaks
+power to low frequencies (side peak). At \SI{8.33}{kHz} the two knock aliases
+(\SI{333}{Hz} apart) merge into one peak at \SI{1.83}{kHz}, and the
+\SI{8}{kHz} valve burst looks like a slow \SI{0.33}{kHz} transient (peak at
+\SI{0.42}{kHz} on the \SI{83}{Hz} grid). The Uno at \SI{8.33}{kHz} works
+only because the CPU does nothing but sampling during the block
+($\approx\SI{112}{\micro s}$ of every \SI{120}{\micro s}); D0 must show
+regular \SI{120}{\micro s} steps.
 
 c) Deadline loop:
-\inputcode[firstline=45,lastline=55]{solutions/wokwi/sheet05_alias_esp32/sketch.ino}
+\inputcode[firstline=49,lastline=55]{solutions/wokwi/sheet05_alias_esp32/sketch.ino}
 At \SI{25}{kHz} all components lie below $f_s/2=\SI{12.5}{kHz}$ and appear at
 their true frequencies (\SI{6500}{Hz}, \SI{10525}{Hz} with power ratio
-$0.24\approx0.5^2$ as in the model, valve \SI{8025}{Hz}). At \SI{16.67}{kHz}
+$0.24\approx0.5^2$ as in the model, valve \SI{8000}{Hz}). At \SI{16.67}{kHz}
 mode 2 aliases to \SI{6.17}{kHz} and merges with mode 1 into a single peak at
-\SI{6.48}{kHz}. A band-pass detector at \SI{6.5}{kHz} integrates the energy of
-both modes, and every disturbance between \SI{10}{kHz} and \SI{11}{kHz}
-(e.g.\ ignition or injector noise) would be counted as knock -- aliasing
-produces false knock detections that no digital filter can remove afterwards.
+\SI{6.48}{kHz}; the valve peak moves to \SI{8.1}{kHz} because its mirror
+image at $f_s-\SI{8}{kHz}=\SI{8.67}{kHz}$ is now only \SI{0.67}{kHz} away,
+about the resolution of the \SI{2}{ms} segment. A band-pass detector at \SI{6.5}{kHz} integrates the
+energy of both knock modes, and every disturbance between \SI{10}{kHz} and
+\SI{11}{kHz} (e.g.\ ignition or injector noise) would be counted as knock --
+aliasing produces false knock detections that no digital filter can remove
+afterwards.
 
 d) Sampling a held (staircase) signal with a period that is a multiple of
 \SI{20}{\micro s} is equivalent to exact decimation of the chip's
@@ -250,41 +267,40 @@ $\pm f_s/4$ around each component because the offset is periodic. Fix:
 \texttt{"fs\_khz": "40"} (update every \SI{25}{\micro s}, $125=5\cdot25$; the
 chip's own Nyquist limit \SI{20}{kHz} is still above \SI{10.5}{kHz}) or
 \texttt{"200"} (\SI{5}{\micro s}, more simulation load).
-
-e) The simulation produces the peaks of the table in b); the Wokwi
-recordings differ only by the random knock amplitudes/phases (the chip uses
-its own random sequence) and the number of bursts.
 \end{solution}
 
 %-------------------------------------------------------------------------
-\begin{exercise}{Reconstruction and anti-aliasing}{\JSLinux}
-\textbf{Reconstruction.} \codefile{jslinux/sheet05/recon.c} represents a
-``continuous'' sine on a grid of $M=40$ points per sampling interval
+\begin{exercise}{Reconstruction and anti-aliasing}{\Wokwi}
+\textbf{Reconstruction.} \codefile{wokwi/sheet05\_recon/} represents a
+``continuous'' sine on a fine grid of $M=40$ points per sampling interval
 ($f_s=\SI{25}{kHz}$, \num{600} samples) and computes the normalised error
 $\mathrm{NMSE}=\sum e^2/\sum x^2$ of a reconstruction on this grid.
 \begin{tasks}
-  \item Implement zero-order hold, linear interpolation and sinc
-    interpolation with $\pm K=16$ terms, once plain (truncated) and once with
-    a Hann taper $w(u)=\tfrac12+\tfrac12\cos(\pi u/(K+1))$. Show analytically
+  \item Implement zero-order hold, linear interpolation and the kernel of the
+    sinc interpolation with $\pm K=16$ terms, once plain (truncated) and once
+    with a Hann taper $w(u)=\tfrac12+\tfrac12\cos(\pi u/(K+1))$ (the given code
+    tabulates the kernel and evaluates the sum). Show analytically
     that the ZOH of a sine has
     $\mathrm{NMSE}=2\bigl(1-\sin(\omega T_s)/(\omega T_s)\bigr)$ and compare.
     Discuss the table (method vs.\ $f/f_s$).
   \item A \SI{15}{kHz} tone is sampled at \SI{25}{kHz} and sinc-reconstructed.
     What comes out? Predict frequency \emph{and} phase.
 \end{tasks}
-\textbf{Anti-aliasing.} \codefile{jslinux/sheet05/antialias.c} simulates the
-analog world on a \SI{1}{MHz} grid; the AA filter (cut-off $f_c=\SI{12}{kHz}$)
-is simulated on this grid, the ADC takes every $(\SI{1}{MHz}/f_s)$-th value.
-Test signals: knock tones \SI{6.5}{kHz}/\SI{10.5}{kHz}; a disturbance at
-$f_d=f_s-\SI{6.5}{kHz}$ that aliases exactly onto the knock frequency; white
-noise (bandwidth \SI{500}{kHz}).
+\textbf{Anti-aliasing.} \codefile{wokwi/sheet05\_antialias/} simulates the
+analog world step by step on a \SI{1}{MHz} grid; the AA filter (cut-off
+$f_c=\SI{12}{kHz}$) is simulated on this grid, the ADC takes every
+$(\SI{1}{MHz}/f_s)$-th filter output. Test signals: knock tones
+\SI{6.5}{kHz}/\SI{10.5}{kHz}; a disturbance at $f_d=f_s-\SI{6.5}{kHz}$ that
+aliases exactly onto the knock frequency; white noise (bandwidth
+\SI{500}{kHz}).
 \begin{tasks}[resume]
   \item Implement the RC low-pass (exact update for an input held constant
     over $\Delta t$), the 4th-order Butterworth as a cascade of two
-    2nd-order sections ($Q_k=1/(2\sin\frac{(2k-1)\pi}{2n})$, given biquad
+    2nd-order sections ($Q_k=1/(2\sin\frac{(2k-1)\pi}{2n})$, given section
     simulator) and the amplitude measurement at a given frequency in the
-    sampled signal. Run the program for $f_s=25$ and \SI{50}{kHz} and filter
-    orders 0, 1, 2, 4. Compare the alias amplitudes with $|H(f_d)|$.
+    sampled signal. The program evaluates $f_s=25$ and \SI{50}{kHz} and filter
+    orders 0, 1, 2, 4 in one run. Compare the alias amplitudes with
+    $|H(f_d)|$.
   \item Which Butterworth order would be required for \SI{40}{dB} alias
     suppression in the band \SIrange{0}{10.5}{kHz} with $f_c=\SI{12}{kHz}$ at
     $f_s=\SI{25}{kHz}$ and at \SI{50}{kHz}? Formulate a design
@@ -294,7 +310,7 @@ noise (bandwidth \SI{500}{kHz}).
 
 \begin{solution}
 a) Implementations:
-\inputcode[firstline=38,lastline=72]{solutions/jslinux/sheet05/recon.c}
+\inputcode[firstline=55,lastline=78]{solutions/wokwi/sheet05_recon/sketch.ino}
 ZOH error of $x=\sin(\omega t+\varphi)$ at $t=nT_s+u$:
 $e=\sin(\alpha+\omega u)-\sin\alpha$; averaged over the phase
 $\alpha$: $\overline{e^2}=\tfrac12|\e^{\jj\omega u}-1|^2=1-\cos\omega u$;
@@ -303,10 +319,10 @@ signal power $1/2$ gives the formula. Program output (NMSE in dB):
 \begin{center}\small
 \begin{tabular}{@{}rrrrrrr@{}}\toprule
 $f$ [Hz] & $f/f_s$ & ZOH & ZOH theory & linear & sinc & Hann-sinc\\\midrule
-500   & 0.02 & $-22.98$ & $-22.79$ & $-56.83$ & $-42.94$ & $-97.22$\\
-1000  & 0.04 & $-16.94$ & $-16.78$ & $-44.79$ & $-44.98$ & $-99.46$\\
-2500  & 0.10 & $-9.06$  & $-8.89$  & $-28.94$ & $-47.59$ & $-101.24$\\
-5000  & 0.20 & $-3.28$  & $-3.13$  & $-17.12$ & $-37.44$ & $-84.43$\\
+500   & 0.02 & $-22.98$ & $-22.79$ & $-56.83$ & $-42.94$ & $-97.21$\\
+1000  & 0.04 & $-16.94$ & $-16.78$ & $-44.79$ & $-44.98$ & $-99.45$\\
+2500  & 0.10 & $-9.06$  & $-8.89$  & $-28.94$ & $-47.59$ & $-101.23$\\
+5000  & 0.20 & $-3.28$  & $-3.13$  & $-17.12$ & $-37.44$ & $-84.42$\\
 8000  & 0.32 & $0.27$   & $0.41$   & $-9.43$  & $-32.66$ & $-70.23$\\
 10500 & 0.42 & $2.02$   & $2.13$   & $-5.28$  & $-30.83$ & $-57.78$\\
 12000 & 0.48 & $2.76$   & $2.83$   & $-3.38$  & $-27.58$ & $-11.36$\\\bottomrule
@@ -323,7 +339,9 @@ about \SI{-30}{}\dots\SI{-48}{dB} caused by cutting the slowly decaying ($1/u$) 
 at low frequencies it is even worse than linear interpolation. The Hann taper
 removes this floor ($-97$ to \SI{-101}{dB}), but its transition band costs
 accuracy close to $f_s/2$ ($-11$\,dB at $0.48f_s$): the closer a signal
-gets to Nyquist, the longer the interpolation kernel has to be.
+gets to Nyquist, the longer the interpolation kernel has to be. (The program
+sums the kernel terms in \texttt{float}; this changes the Hann-sinc values
+by at most \SI{0.01}{dB} compared with \texttt{double}.)
 
 b) $\sin(2\pi\,15000\,nT_s+0.7)=\sin(2\pi(15000-25000)nT_s+0.7)
 =\sin(-2\pi\,10000\,nT_s+0.7)$: the samples are those of a \SI{10}{kHz} sine
@@ -332,30 +350,33 @@ a zero-crossing frequency of \SI{10000}{Hz} and NMSE $=\SI{3.00}{dB}$ against
 the \SI{15}{kHz} original, but $\SI{-59.7}{dB}$ against this alias. The
 reconstruction is perfect -- of the wrong signal.
 
-c) Key code:
-\inputcode[firstline=49,lastline=57]{solutions/jslinux/sheet05/antialias.c}
-\inputcode[firstline=91,lastline=94]{solutions/jslinux/sheet05/antialias.c}
-\inputcode[firstline=104,lastline=109]{solutions/jslinux/sheet05/antialias.c}
+c) Key code (RC decay factor and update, Butterworth sections, amplitude
+measurement):
+\inputcode[firstline=127,lastline=129]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=133,lastline=137]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=141,lastline=147]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=165,lastline=181]{solutions/wokwi/sheet05_antialias/sketch.ino}
 Results ($f_c=\SI{12}{kHz}$; ``noise'' = noise PSD in \SIrange{5}{11}{kHz}
 after sampling relative to the unaliased analog noise PSD):
 \begin{center}\small
 \begin{tabular}{@{}cc|cc|cc|c@{}}\toprule
 $f_s$ & order & gain 6.5k & gain 10.5k & alias of $f_d$ & $|H(f_d)|$ & noise\\\midrule
-25 kHz & 0 & 0.00 & 0.00 & 0.0 dB & 0.0 dB & $+15.7$ dB\\
+25 kHz & 0 & 0.00 & 0.00 & 0.0 dB & 0.0 dB & $+16.3$ dB\\
 ($f_d=18.5$ kHz) & 1 & $-1.12$ & $-2.47$ & $-5.3$ dB & $-5.3$ dB & $+2.0$ dB\\
- & 2 & $-0.36$ & $-2.01$ & $-8.2$ dB & $-8.2$ dB & $0.0$ dB\\
- & 4 & $-0.03$ & $-1.29$ & $-15.2$ dB & $-15.2$ dB & $0.0$ dB\\\midrule
-50 kHz & 0 & 0.00 & 0.00 & 0.0 dB & 0.0 dB & $+12.7$ dB\\
-($f_d=43.5$ kHz) & 1 & $-1.12$ & $-2.47$ & $-11.5$ dB & $-11.5$ dB & $-0.3$ dB\\
+ & 2 & $-0.36$ & $-2.01$ & $-8.2$ dB & $-8.2$ dB & $+0.1$ dB\\
+ & 4 & $-0.03$ & $-1.29$ & $-15.2$ dB & $-15.2$ dB & $-0.1$ dB\\\midrule
+50 kHz & 0 & 0.00 & 0.00 & 0.0 dB & 0.0 dB & $+13.0$ dB\\
+($f_d=43.5$ kHz) & 1 & $-1.12$ & $-2.47$ & $-11.5$ dB & $-11.5$ dB & $-0.7$ dB\\
  & 2 & $-0.36$ & $-2.01$ & $-22.4$ dB & $-22.4$ dB & $-1.0$ dB\\
- & 4 & $-0.03$ & $-1.29$ & $-44.8$ dB & $-44.7$ dB & $-0.2$ dB\\\bottomrule
+ & 4 & $-0.03$ & $-1.29$ & $-44.8$ dB & $-44.7$ dB & $-0.4$ dB\\\bottomrule
 \end{tabular}
 \end{center}
 (gains in dB.) The sampled alias amplitude equals $|H(f_d)|$ exactly: the
 filter acts before sampling, the sampler only moves the attenuated component
 to \SI{6.5}{kHz}. Without filter, all noise of the \SI{500}{kHz} band folds
 into $[0,f_s/2]$: the in-band noise rises by $10\log_{10}(500/12.5)=\SI{16}{dB}$
-(measured \SI{15.7}{dB}) at \SI{25}{kHz} and by \SI{13}{dB} at \SI{50}{kHz}.
+(measured \SI{16.3}{dB}; the noise estimate from \SI{40}{ms} varies by a few
+tenths of a dB) at \SI{25}{kHz} and by \SI{13}{dB} at \SI{50}{kHz}.
 Already a first-order filter removes most of this broadband penalty, but at
 $f_s=\SI{25}{kHz}$ even the 4th-order filter suppresses the disturbance by only
 \SI{15}{dB} while it costs \SI{1.3}{dB} at \SI{10.5}{kHz}.
@@ -374,8 +395,8 @@ reproducible.
 
 \begin{deliverables}
 5.1: alias table, folding diagram, AA and band-pass sampling calculation.
-5.2: completed sketches, CSV files of the Uno (two rates) and the ESP32 (two
-rates), output of \texttt{alias\_scan} with comparison to 5.1, answers to c)
-and d). 5.3: completed programs, both tables with discussion, filter-order
-recommendation.
+5.2: completed sketches, Serial Monitor output (predictions and spectral
+peaks after at least five blocks) of the Uno (two rates) and the ESP32 (two
+rates) with comparison to 5.1, answers to c) and d). 5.3: completed programs,
+both tables with discussion, filter-order recommendation.
 \end{deliverables}

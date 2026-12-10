@@ -2,67 +2,139 @@
  * Sheet 5, Exercise 5.2 -- Aliasing made visible (ESP32)
  * (reference solution)
  *
- * Same measurement as on the Uno, but with fs = 25 kHz: the ESP32 samples
- * the KNOCK output of the engine-sim chip (GPIO 34, ADC1) in a deadline
- * loop with micros(). KNK (GPIO 27) and TDC (GPIO 26, interrupt) are stored
- * with every sample. TS_US is a multiple of the chip update period 20 us.
- *   TS_US = 40 -> 25 kHz   (default, Nyquist 12.5 kHz > 10.5 kHz)
- *   TS_US = 60 -> 16.7 kHz (10.5 kHz aliases to 6.17 kHz!)
- * Output: blocks of NBUF samples as CSV "n,adc,knk,tdc"; a summary line
- * reports missed deadlines (must be 0, otherwise increase TS_US).
+ * Same measurement as on the Uno, but faster: a deadline loop with
+ * micros() samples the KNOCK output of the engine-sim chip (GPIO 34, ADC1);
+ * KNK (GPIO 27) and TDC (GPIO 26, interrupt) are stored with every sample.
+ * After each block the knock and valve bursts are analysed
+ * (burst_spectrum.h) and the averaged spectrum peaks are printed.
+ *   GPIO 2 toggles at every sample -> logic analyzer D0
+ * SAMPLING_PERIOD_US is a multiple of the chip update period 20 us:
+ *   40 -> 25 kHz   (Nyquist 12.5 kHz > 10.5 kHz)
+ *   60 -> 16.7 kHz (10.5 kHz aliases to 6.17 kHz!)
+ *
+ * Solution map
+ *  (a) busy-wait on the signed difference micros() - deadline, late if
+ *      more than half a period behind, deadline += SAMPLING_PERIOD_US.
+ *  (c), (d) as on the Uno.
  */
-#define TS_US     40UL
-#define NBUF      2500          /* 100 ms at 25 kHz                  */
-#define PIN_KNOCK 34
-#define PIN_KNK   27
-#define PIN_TDC   26
-#define PIN_MARK  2             /* toggles at every sample (logic D0) */
+#include "burst_spectrum.h"
 
-static uint16_t buf[NBUF];      /* bits 0..11 ADC, 14 KNK, 15 TDC     */
-volatile uint8_t tdc_seen = 0;
+#define SAMPLING_PERIOD_US      40UL
+#define SAMPLING_RATE_HZ        (1000000.0 / SAMPLING_PERIOD_US)
+#define SAMPLES_PER_BLOCK       2500    /* 100 ms at 25 kHz */
+#define NUMBER_OF_FREQUENCIES   501
+#define KNOCK_SEGMENT_SAMPLES   ((int)((3200 + SAMPLING_PERIOD_US - 1) / SAMPLING_PERIOD_US))
+#define VALVE_SEGMENT_SAMPLES   ((int)((2000 + SAMPLING_PERIOD_US - 1) / SAMPLING_PERIOD_US))
+#define KNOCK_PIN               34
+#define KNK_PIN                 27
+#define TDC_PIN                 26
+#define SAMPLE_MARKER_PIN       2
 
-void IRAM_ATTR on_tdc() { tdc_seen = 1; }
+static uint16_t recorded_samples[SAMPLES_PER_BLOCK];  /* format: burst_spectrum.h */
+static float knock_power_spectrum[NUMBER_OF_FREQUENCIES], valve_power_spectrum[NUMBER_OF_FREQUENCIES];
+static long total_knock_bursts = 0, total_valve_bursts = 0;
+static int blocks_analysed = 0;
+volatile uint8_t tdc_pulse_since_last_sample = 0;
+
+void IRAM_ATTR remember_tdc_pulse() { tdc_pulse_since_last_sample = 1; }
+
+/* Deadline loop: the deadline moves by exactly one period per sample, so
+   a late sample does not shift all later ones (no drift). Returns the
+   number of samples taken more than half a period too late.            */
+static uint32_t record_block()
+{
+    uint32_t late_samples = 0, next_deadline_us = micros() + SAMPLING_PERIOD_US;
+    int sample_index, marker_level = 0;
+    tdc_pulse_since_last_sample = 0;
+    for (sample_index = 0; sample_index < SAMPLES_PER_BLOCK; sample_index++) {
+        /* signed difference: correct also when micros() wraps around */
+        while ((int32_t)(micros() - next_deadline_us) < 0) { }
+        int32_t lateness_us = (int32_t)(micros() - next_deadline_us);
+        if (lateness_us > (int32_t)(SAMPLING_PERIOD_US / 2)) late_samples++;
+        next_deadline_us += SAMPLING_PERIOD_US;
+        digitalWrite(SAMPLE_MARKER_PIN, marker_level ^= 1);
+        uint16_t sample = analogRead(KNOCK_PIN);
+        if (digitalRead(KNK_PIN)) sample |= KNK_FLAG_BIT;
+        if (tdc_pulse_since_last_sample) {
+            sample |= TDC_FLAG_BIT;
+            tdc_pulse_since_last_sample = 0;
+        }
+        recorded_samples[sample_index] = sample;
+    }
+    return late_samples;
+}
+
+/* (c) Folding rule: fold into [0, fs), then mirror into [0, fs/2]. */
+static float alias_frequency_hz(float tone_frequency_hz, float sampling_rate_hz)
+{
+    float folded_hz = fmod(tone_frequency_hz, sampling_rate_hz);
+    if (folded_hz > sampling_rate_hz / 2) folded_hz = sampling_rate_hz - folded_hz;
+    return folded_hz;
+}
+
+/* Knock burst = rising KNK edge; valve burst = 90 deg after each TDC.
+   A segment must lie completely inside the block.                      */
+static void analyse_recorded_block()
+{
+    int sample_index, previous_tdc_sample = -1, knock_bursts = 0, valve_bursts = 0;
+    for (sample_index = 1; sample_index < SAMPLES_PER_BLOCK; sample_index++) {
+        bool knk_rising_edge = (recorded_samples[sample_index] & KNK_FLAG_BIT) && !(recorded_samples[sample_index - 1] & KNK_FLAG_BIT);
+        if (knk_rising_edge && sample_index + KNOCK_SEGMENT_SAMPLES <= SAMPLES_PER_BLOCK) {
+            add_burst_power_spectrum(recorded_samples, sample_index, KNOCK_SEGMENT_SAMPLES, SAMPLING_RATE_HZ,
+                                     knock_power_spectrum, NUMBER_OF_FREQUENCIES);
+            knock_bursts++;
+        }
+        if (!(recorded_samples[sample_index] & TDC_FLAG_BIT)) continue;
+        if (previous_tdc_sample >= 0) {
+            /* (d) two TDCs are 180 deg apart -> 90 deg = half the distance */
+            int first_valve_sample = sample_index + (sample_index - previous_tdc_sample) / 2;
+            if (first_valve_sample + VALVE_SEGMENT_SAMPLES <= SAMPLES_PER_BLOCK) {
+                add_burst_power_spectrum(recorded_samples, first_valve_sample, VALVE_SEGMENT_SAMPLES, SAMPLING_RATE_HZ,
+                                         valve_power_spectrum, NUMBER_OF_FREQUENCIES);
+                valve_bursts++;
+            }
+        }
+        previous_tdc_sample = sample_index;
+    }
+    total_knock_bursts += knock_bursts;
+    total_valve_bursts += valve_bursts;
+    blocks_analysed++;
+    Serial.printf("# block %d: %d knock, %d valve bursts; total %ld / %ld\n",
+                  blocks_analysed, knock_bursts, valve_bursts, total_knock_bursts, total_valve_bursts);
+    Serial.print("#   knock bursts, averaged spectrum peaks:");
+    print_spectral_peaks(knock_power_spectrum, NUMBER_OF_FREQUENCIES, SAMPLING_RATE_HZ);
+    Serial.print("#   valve bursts, averaged spectrum peaks:");
+    print_spectral_peaks(valve_power_spectrum, NUMBER_OF_FREQUENCIES, SAMPLING_RATE_HZ);
+}
+
+static void print_prediction(const char *component_name, float tone_frequency_hz)
+{
+    Serial.printf("# predicted: %s %.0f Hz -> %.0f Hz\n", component_name, tone_frequency_hz,
+                  alias_frequency_hz(tone_frequency_hz, SAMPLING_RATE_HZ));
+}
 
 void setup()
 {
     Serial.begin(115200);
     analogReadResolution(12);
-    pinMode(PIN_KNK, INPUT);
-    pinMode(PIN_TDC, INPUT);
-    pinMode(PIN_MARK, OUTPUT);
-    attachInterrupt(digitalPinToInterrupt(PIN_TDC), on_tdc, RISING);
-    Serial.print("# Sheet 5.2 ESP32: fs = ");
-    Serial.print(1000000.0 / TS_US, 1);
-    Serial.println(" Hz");
+    pinMode(KNK_PIN, INPUT);
+    pinMode(TDC_PIN, INPUT);
+    pinMode(SAMPLE_MARKER_PIN, OUTPUT);
+    attachInterrupt(digitalPinToInterrupt(TDC_PIN), remember_tdc_pulse, RISING);
+    Serial.printf("# Sheet 5.2 ESP32: fs = %.1f Hz, segments: knock %d, valve %d samples, spectrum grid %.1f Hz\n",
+                  SAMPLING_RATE_HZ, KNOCK_SEGMENT_SAMPLES, VALVE_SEGMENT_SAMPLES,
+                  SAMPLING_RATE_HZ / 2 / (NUMBER_OF_FREQUENCIES - 1));
+    print_prediction("knock mode 1", 6500);
+    print_prediction("valve impact", 8000);
+    print_prediction("knock mode 2", 10500);
 }
 
+/* Record one block (no printing inside: it would break the deadlines),
+   then analyse it. Must report 0 late samples, otherwise increase
+   SAMPLING_PERIOD_US to the next multiple of 20.                       */
 void loop()
 {
-    uint32_t late = 0, t_next;
-    int i, mark = 0;
-
-    /* ---- acquisition: deadline loop, no printing inside ---- */
-    t_next = micros() + TS_US;
-    for (i = 0; i < NBUF; i++) {
-        while ((int32_t)(micros() - t_next) < 0) { }
-        if ((int32_t)(micros() - t_next) > (int32_t)(TS_US / 2)) late++;
-        t_next += TS_US;
-        digitalWrite(PIN_MARK, mark ^= 1);
-        uint16_t v = analogRead(PIN_KNOCK);
-        if (digitalRead(PIN_KNK)) v |= 0x4000;
-        if (tdc_seen) { v |= 0x8000; tdc_seen = 0; }
-        buf[i] = v;
-    }
-
-    /* ---- print the block ---- */
-    Serial.println("n,adc,knk,tdc");
-    for (i = 0; i < NBUF; i++) {
-        Serial.print(i); Serial.print(',');
-        Serial.print(buf[i] & 0x0FFF); Serial.print(',');
-        Serial.print((buf[i] >> 14) & 1); Serial.print(',');
-        Serial.println(buf[i] >> 15);
-    }
-    Serial.print("# late samples in this block: ");
-    Serial.println(late);
-    delay(100);
+    uint32_t late_samples = record_block();
+    Serial.printf("# late samples in this block: %lu\n", (unsigned long)late_samples);
+    analyse_recorded_block();
 }

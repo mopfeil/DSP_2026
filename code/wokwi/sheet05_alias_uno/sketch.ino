@@ -2,60 +2,145 @@
  * Sheet 5, Exercise 5.2 -- Aliasing made visible (Arduino Uno)
  * (student template -- complete the parts marked TODO)
  *
- * The Uno samples the KNOCK output of the engine-sim chip (A0) with a
- * Timer1 interrupt. Together with every sample the ground-truth outputs of
- * the chip are stored:  KNK (pin 3, HIGH during a knock burst) and TDC
- * (pin 2, INT0, flags the first sample after a combustion TDC).
+ * Timer1 samples the KNOCK output of the engine-sim chip (A0) into a RAM
+ * block, together with the chip's ground truth: KNK (pin 3, HIGH during a
+ * knock burst) and TDC (pin 2, INT0). After each block the sketch cuts out
+ * every knock burst and every valve burst, averages their spectra
+ * (burst_spectrum.h) over all blocks so far and prints the peaks next to
+ * the alias frequencies predicted with the folding rule.
+ *   pin 8 toggles at every sample -> logic analyzer D0
+ * The sampling period is a multiple of the chip's 20 us update period, so
+ * every sample sees exactly one chip update (why: Ex. 5.2 d).
  *
- * Choice of fs: the chip updates its analog output every 20 us (attribute
- * fs_khz = 50, zero-order hold). The sampling period is therefore chosen as
- * an integer multiple DIV of 20 us, so every ADC sample sees exactly one
- * chip update -- no additional "sampling-phase jitter" (see Ex. 5.2 d).
- *   DIV = 10 -> 200 us, fs = 5 kHz       (default)
- *   DIV =  8 -> 160 us, fs = 6.25 kHz
- *   DIV =  6 -> 120 us, fs = 8.33 kHz    (close to the Uno limit: one
- *                                          analogRead takes ~112 us)
- * Output: blocks of NBUF samples as CSV  "n,adc,knk,tdc"  -> analyse with
- * jslinux/sheet05/alias_scan.c
+ * TODO map -- recommended order (a), (b), (c), (d)
+ *  (a) start_timer1_sampling_clock(): OCR1A for SAMPLING_PERIOD_US.
+ *      Without (a) the ISR fires back to back (fs is not the printed one).
+ *  (b) ISR: KNK flag (bit 14) and TDC flag (bit 15).
+ *      Without (b) no bursts are found.
+ *  (c) alias_frequency_hz(): the folding rule (prediction table in setup).
+ *  (d) analyse_recorded_block(): first sample of a valve burst.
  */
-#define DIV     10                       /* sampling period = DIV * 20 us */
-#define TS_US   (20UL * DIV)
-#define NBUF    512                      /* 1 KB of the 2 KB RAM          */
+#include "burst_spectrum.h"
 
-volatile uint16_t buf[NBUF];   /* bits 0..9 ADC, bit 14 KNK, bit 15 TDC   */
-volatile uint16_t nbuf = 0;
-volatile bool done = false;
-volatile uint8_t tdc_seen = 0;
+/* 10 -> 200 us = 5 kHz;  8 -> 6.25 kHz;  6 -> 120 us = 8.33 kHz (close to
+   the limit: one analogRead takes ~112 us)                             */
+#define CHIP_UPDATES_PER_SAMPLE 10
+#define SAMPLING_PERIOD_US      (20UL * CHIP_UPDATES_PER_SAMPLE)
+#define SAMPLING_RATE_HZ        (1000000.0 / SAMPLING_PERIOD_US)
+#define SAMPLES_PER_BLOCK       512     /* 1 KB of the 2 KB RAM            */
+#define NUMBER_OF_FREQUENCIES   51      /* grid 0..fs/2: 2 x 204 bytes     */
+/* segment lengths: knock 4 tau = 3.2 ms, valve 5 tau = 2 ms (rounded up
+   to whole samples in integer arithmetic)                              */
+#define KNOCK_SEGMENT_SAMPLES   ((int)((3200 + SAMPLING_PERIOD_US - 1) / SAMPLING_PERIOD_US))
+#define VALVE_SEGMENT_SAMPLES   ((int)((2000 + SAMPLING_PERIOD_US - 1) / SAMPLING_PERIOD_US))
 
-void on_tdc() { tdc_seen = 1; }
+volatile uint16_t recorded_samples[SAMPLES_PER_BLOCK];  /* format: burst_spectrum.h */
+volatile uint16_t number_of_samples_recorded = 0;
+volatile bool block_complete = false;
+volatile uint8_t tdc_pulse_since_last_sample = 0;
+
+float knock_power_spectrum[NUMBER_OF_FREQUENCIES], valve_power_spectrum[NUMBER_OF_FREQUENCIES];
+long total_knock_bursts = 0, total_valve_bursts = 0;
+uint16_t blocks_analysed = 0;
+bool knock_burst_shown = false;
+
+void remember_tdc_pulse() { tdc_pulse_since_last_sample = 1; }
 
 ISR(TIMER1_COMPA_vect)
 {
-    PINB = _BV(PB0);                         /* toggle pin 8: sample marker */
-    uint16_t v = analogRead(A0);
-    /* TODO (b): set bit 14 of v if KNK (pin 3, PIND bit PD3) is HIGH, set
-       bit 15 if a TDC was seen since the last sample (clear tdc_seen)    */
-    buf[nbuf++] = v;
-    if (nbuf >= NBUF) { TIMSK1 = 0; done = true; }
+    PINB = _BV(PB0);                    /* toggle pin 8: sample marker */
+    uint16_t sample = analogRead(A0);
+    /* TODO (b): set KNK_FLAG_BIT if KNK (pin 3 = PIND bit PD3) is HIGH; set
+       TDC_FLAG_BIT if tdc_pulse_since_last_sample, and clear that flag.  */
+    recorded_samples[number_of_samples_recorded++] = sample;
+    if (number_of_samples_recorded >= SAMPLES_PER_BLOCK) {
+        TIMSK1 = 0;                     /* block full: stop sampling */
+        block_complete = true;
+    }
 }
 
-void timer1_start()
+/* CTC mode, prescaler 8: 2 timer ticks per microsecond. Timer0 (millis)
+   is switched off during the block: its ISR could delay ours (jitter). */
+void start_timer1_sampling_clock()
 {
     noInterrupts();
     TCCR1A = 0;
-    TCCR1B = _BV(WGM12) | _BV(CS11);         /* CTC, clk/8 = 2 MHz          */
-    OCR1A  = 0;    /* TODO (a): compare value for the period TS_US        */
+    TCCR1B = _BV(WGM12) | _BV(CS11);
+    /* TODO (a): compare value for SAMPLING_PERIOD_US; one period lasts
+       (OCR1A + 1) ticks of 0.5 us. Check: 5 kHz -> 399.              */
+    OCR1A  = 0;                         /* placeholder */
     TCNT1  = 0;
     TIFR1  = _BV(OCF1A);
     TIMSK1 = _BV(OCIE1A);
-    TIMSK0 = 0;           /* stop the millis() interrupt: no extra jitter  */
+    TIMSK0 = 0;
     interrupts();
 }
 
-void timer1_stop()
+void stop_timer1_sampling_clock()
 {
     TIMSK1 = 0;
-    TIMSK0 = _BV(TOIE0);                     /* millis() again              */
+    TIMSK0 = _BV(TOIE0);                /* millis() again */
+}
+
+/* (c) Folding rule: the apparent frequency in [0, fs/2]. */
+float alias_frequency_hz(float tone_frequency_hz, float sampling_rate_hz)
+{
+    /* TODO (c): fold into [0, fs) with fmod(), then mirror the upper half
+       into [0, fs/2] (f -> fs - f). Check: 6500 Hz at fs = 5000 Hz -> 1500 Hz. */
+    (void)sampling_rate_hz;             /* silences "unused" */
+    return tone_frequency_hz;           /* placeholder: no aliasing */
+}
+
+/* Knock burst = rising KNK edge; valve burst = 90 deg after each TDC.
+   A segment must lie completely inside the block.                      */
+void analyse_recorded_block()
+{
+    int sample_index, previous_tdc_sample = -1, knock_bursts = 0, valve_bursts = 0;
+    for (sample_index = 1; sample_index < SAMPLES_PER_BLOCK; sample_index++) {
+        bool knk_rising_edge = (recorded_samples[sample_index] & KNK_FLAG_BIT) && !(recorded_samples[sample_index - 1] & KNK_FLAG_BIT);
+        if (knk_rising_edge && sample_index + KNOCK_SEGMENT_SAMPLES <= SAMPLES_PER_BLOCK) {
+            add_burst_power_spectrum(recorded_samples, sample_index, KNOCK_SEGMENT_SAMPLES, SAMPLING_RATE_HZ,
+                                     knock_power_spectrum, NUMBER_OF_FREQUENCIES);
+            knock_bursts++;
+            if (!knock_burst_shown && sample_index >= KNOCK_SEGMENT_SAMPLES / 4 &&
+                sample_index + 2 * KNOCK_SEGMENT_SAMPLES <= SAMPLES_PER_BLOCK) {
+                Serial.println(F("# first knock burst (ADC code, K = KNK pin HIGH):"));
+                print_samples_as_bars(recorded_samples, sample_index - KNOCK_SEGMENT_SAMPLES / 4, 2 * KNOCK_SEGMENT_SAMPLES);
+                knock_burst_shown = true;
+            }
+        }
+        if (!(recorded_samples[sample_index] & TDC_FLAG_BIT)) continue;
+        if (previous_tdc_sample >= 0) {
+            /* TODO (d): the valve burst starts 90 deg after this TDC; two
+               TDCs (sample_index, previous_tdc_sample) are 180 deg apart. */
+            int first_valve_sample = sample_index;   /* placeholder */
+            if (first_valve_sample + VALVE_SEGMENT_SAMPLES <= SAMPLES_PER_BLOCK) {
+                add_burst_power_spectrum(recorded_samples, first_valve_sample, VALVE_SEGMENT_SAMPLES, SAMPLING_RATE_HZ,
+                                         valve_power_spectrum, NUMBER_OF_FREQUENCIES);
+                valve_bursts++;
+            }
+        }
+        previous_tdc_sample = sample_index;
+    }
+    total_knock_bursts += knock_bursts;
+    total_valve_bursts += valve_bursts;
+    blocks_analysed++;
+    Serial.print(F("# block ")); Serial.print(blocks_analysed);
+    Serial.print(F(": ")); Serial.print(knock_bursts); Serial.print(F(" knock, "));
+    Serial.print(valve_bursts); Serial.print(F(" valve bursts; total "));
+    Serial.print(total_knock_bursts); Serial.print(F(" / ")); Serial.println(total_valve_bursts);
+    Serial.print(F("#   knock bursts, averaged spectrum peaks:"));
+    print_spectral_peaks(knock_power_spectrum, NUMBER_OF_FREQUENCIES, SAMPLING_RATE_HZ);
+    Serial.print(F("#   valve bursts, averaged spectrum peaks:"));
+    print_spectral_peaks(valve_power_spectrum, NUMBER_OF_FREQUENCIES, SAMPLING_RATE_HZ);
+}
+
+void print_prediction(const __FlashStringHelper *component_name, float tone_frequency_hz)
+{
+    Serial.print(F("# predicted: ")); Serial.print(component_name);
+    Serial.print(' '); Serial.print(tone_frequency_hz, 0);
+    Serial.print(F(" Hz -> ")); Serial.print(alias_frequency_hz(tone_frequency_hz, SAMPLING_RATE_HZ), 0);
+    Serial.println(F(" Hz"));
 }
 
 void setup()
@@ -64,28 +149,26 @@ void setup()
     pinMode(8, OUTPUT);
     pinMode(3, INPUT);
     pinMode(2, INPUT);
-    attachInterrupt(digitalPinToInterrupt(2), on_tdc, RISING);
-    Serial.print(F("# Sheet 5.2 Uno: fs = "));
-    Serial.print(1000000.0 / TS_US, 1);
+    attachInterrupt(digitalPinToInterrupt(2), remember_tdc_pulse, RISING);
+    Serial.print(F("# Sheet 5.2 Uno: fs = ")); Serial.print(SAMPLING_RATE_HZ, 1);
+    Serial.print(F(" Hz, segments: knock ")); Serial.print(KNOCK_SEGMENT_SAMPLES);
+    Serial.print(F(", valve ")); Serial.print(VALVE_SEGMENT_SAMPLES);
+    Serial.print(F(" samples, spectrum grid ")); Serial.print(SAMPLING_RATE_HZ / 2 / (NUMBER_OF_FREQUENCIES - 1), 1);
     Serial.println(F(" Hz"));
+    print_prediction(F("knock mode 1"), 6500);
+    print_prediction(F("valve impact"), 8000);
+    print_prediction(F("knock mode 2"), 10500);
 }
 
+/* Record one block, then analyse it. Blocks are not contiguous: the
+   engine keeps turning while the Uno computes and prints.              */
 void loop()
 {
-    uint16_t i;
-    nbuf = 0; done = false; tdc_seen = 0;
-    timer1_start();
-    uint32_t guard = 0;                 /* safety: timer not running?     */
-    while (!done && ++guard < 3000000UL) { }
-    timer1_stop();
-    if (!done) { Serial.println(F("# timeout: Timer1 not running")); delay(1000); return; }
-
-    Serial.println(F("n,adc,knk,tdc"));
-    for (i = 0; i < NBUF; i++) {
-        Serial.print(i); Serial.print(',');
-        Serial.print(buf[i] & 0x03FF); Serial.print(',');
-        Serial.print((buf[i] >> 14) & 1); Serial.print(',');
-        Serial.println(buf[i] >> 15);
-    }
-    delay(100);
+    number_of_samples_recorded = 0; block_complete = false; tdc_pulse_since_last_sample = 0;
+    start_timer1_sampling_clock();
+    uint32_t wait_loop_passes = 0;      /* trips only if the timer never runs */
+    while (!block_complete && ++wait_loop_passes < 3000000UL) { }
+    stop_timer1_sampling_clock();
+    if (!block_complete) { Serial.println(F("# timeout: Timer1 not running")); delay(1000); return; }
+    analyse_recorded_block();
 }

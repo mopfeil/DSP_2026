@@ -1,7 +1,9 @@
 {
   "folders": [
     { "path": "sheet05_alias_esp32" },
-    { "path": "sheet05_alias_uno" }
+    { "path": "sheet05_alias_uno" },
+    { "path": "sheet05_antialias" },
+    { "path": "sheet05_recon" }
   ],
   "settings": {
     "files.watcherExclude": { "**/.pio/**": true },
