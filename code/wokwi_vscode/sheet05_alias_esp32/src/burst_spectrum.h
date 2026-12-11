@@ -39,22 +39,34 @@ static inline void add_burst_power_spectrum(const volatile uint16_t *recorded_sa
 {
     float segment_mean = 0.0f;
     int sample_index, frequency_index;
-    for (sample_index = 0; sample_index < segment_length; sample_index++)
+
+    /* mean of the segment (the ADC offset would dominate the 0 Hz bin) */
+    for (sample_index = 0; sample_index < segment_length; sample_index++) {
         segment_mean += recorded_samples[first_sample + sample_index] & ADC_CODE_BITS_MASK;
+    }
     segment_mean /= segment_length;
 
     for (frequency_index = 0; frequency_index < number_of_frequencies; frequency_index++) {
+        /* normalised angular frequency of this grid point, rad per sample */
         float omega = 2.0f * (float)M_PI * grid_frequency_hz(frequency_index, number_of_frequencies, sampling_rate_hz) / sampling_rate_hz;
-        float step_re = cosf(omega), step_im = -sinf(omega);
-        float phasor_re = 1.0f, phasor_im = 0.0f, sum_re = 0.0f, sum_im = 0.0f;
+        /* exp(-j omega) = rotation of the phasor per sample */
+        float step_re = cosf(omega);
+        float step_im = -sinf(omega);
+        float phasor_re = 1.0f;         /* exp(-j omega n), starts at n = 0 */
+        float phasor_im = 0.0f;
+        float sum_re = 0.0f;
+        float sum_im = 0.0f;
         for (sample_index = 0; sample_index < segment_length; sample_index++) {
+            /* mean-free sample: flag bits masked off */
             float value = (recorded_samples[first_sample + sample_index] & ADC_CODE_BITS_MASK) - segment_mean;
+            /* sum += value * phasor, then phasor *= step (complex) */
             float next_phasor_re = phasor_re * step_re - phasor_im * step_im;
             sum_re += value * phasor_re;
             sum_im += value * phasor_im;
             phasor_im = phasor_re * step_im + phasor_im * step_re;
             phasor_re = next_phasor_re;
         }
+        /* |sum|^2 added to the running total of this frequency */
         power_accumulator[frequency_index] += sum_re * sum_re + sum_im * sum_im;
     }
 }
@@ -62,23 +74,39 @@ static inline void add_burst_power_spectrum(const volatile uint16_t *recorded_sa
 /* The (up to) 3 largest local maxima above 20 % of the largest value. */
 static inline void print_spectral_peaks(const float *power_accumulator, int number_of_frequencies, float sampling_rate_hz)
 {
-    int best_peaks[3] = {-1, -1, -1}, frequency_index, rank, shift;
+    int best_peaks[3] = {-1, -1, -1};   /* grid indices, best first; -1 = empty */
+    int frequency_index, rank, shift;
     float largest_power = 0.0f;
-    for (frequency_index = 0; frequency_index < number_of_frequencies; frequency_index++)
+
+    /* largest value: reference for the 20 % threshold and the percentages */
+    for (frequency_index = 0; frequency_index < number_of_frequencies; frequency_index++) {
         if (power_accumulator[frequency_index] > largest_power) largest_power = power_accumulator[frequency_index];
-    if (largest_power <= 0.0f) { Serial.println(F(" none")); return; }
+    }
+    if (largest_power <= 0.0f) {        /* no burst analysed yet */
+        Serial.println(F(" none"));
+        return;
+    }
+
     for (frequency_index = 0; frequency_index < number_of_frequencies; frequency_index++) {
         float here = power_accumulator[frequency_index];
+        /* not smaller than the left neighbour, larger than the right one */
         bool is_local_maximum = (frequency_index == 0 || here >= power_accumulator[frequency_index - 1]) &&
                                 (frequency_index == number_of_frequencies - 1 || here > power_accumulator[frequency_index + 1]);
         if (!is_local_maximum || here < 0.2f * largest_power) continue;
-        for (rank = 0; rank < 3; rank++)
+        /* insert into the sorted top-3 list */
+        for (rank = 0; rank < 3; rank++) {
             if (best_peaks[rank] < 0 || here > power_accumulator[best_peaks[rank]]) {
-                for (shift = 2; shift > rank; shift--) best_peaks[shift] = best_peaks[shift - 1];
+                /* move the weaker entries one place down */
+                for (shift = 2; shift > rank; shift--) {
+                    best_peaks[shift] = best_peaks[shift - 1];
+                }
                 best_peaks[rank] = frequency_index;
                 break;
             }
+        }
     }
+
+    /* print "frequency (percent of the largest)" for every peak found */
     for (rank = 0; rank < 3 && best_peaks[rank] >= 0; rank++) {
         Serial.print(F("  "));
         Serial.print(grid_frequency_hz(best_peaks[rank], number_of_frequencies, sampling_rate_hz), 0);
@@ -93,16 +121,21 @@ static inline void print_spectral_peaks(const float *power_accumulator, int numb
    mean of the shown samples, '|' marks the mean. 'K' = KNK pin HIGH.     */
 static inline void print_samples_as_bars(const volatile uint16_t *recorded_samples, int first_sample, int number_of_samples)
 {
-    const int half_width_chars = 30;
-    float mean_code = 0.0f, largest_deviation = 1.0f;
+    const int half_width_chars = 30;    /* column of the mean */
+    float mean_code = 0.0f;
+    float largest_deviation = 1.0f;     /* at least 1: no division by 0 */
     int sample_index, column;
-    for (sample_index = 0; sample_index < number_of_samples; sample_index++)
+
+    /* mean and largest deviation from it set the horizontal scale */
+    for (sample_index = 0; sample_index < number_of_samples; sample_index++) {
         mean_code += recorded_samples[first_sample + sample_index] & ADC_CODE_BITS_MASK;
+    }
     mean_code /= number_of_samples;
     for (sample_index = 0; sample_index < number_of_samples; sample_index++) {
         float deviation = fabsf((recorded_samples[first_sample + sample_index] & ADC_CODE_BITS_MASK) - mean_code);
         if (deviation > largest_deviation) largest_deviation = deviation;
     }
+    /* one line per sample: code, K flag, then the bar */
     for (sample_index = 0; sample_index < number_of_samples; sample_index++) {
         uint16_t sample = recorded_samples[first_sample + sample_index];
         int code = sample & ADC_CODE_BITS_MASK;
@@ -113,8 +146,10 @@ static inline void print_samples_as_bars(const volatile uint16_t *recorded_sampl
         Serial.print(line_text);
         Serial.print((sample & KNK_FLAG_BIT) ? 'K' : ' ');
         Serial.print(' ');
-        for (column = 0; column <= max(star_column, half_width_chars); column++)
+        /* draw up to the '*' or the '|', whichever is further right */
+        for (column = 0; column <= max(star_column, half_width_chars); column++) {
             Serial.print(column == star_column ? '*' : (column == half_width_chars ? '|' : ' '));
+        }
         Serial.println();
     }
 }

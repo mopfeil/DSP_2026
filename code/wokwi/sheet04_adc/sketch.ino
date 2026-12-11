@@ -47,7 +47,10 @@ volatile uint8_t tdc_pulse_since_last_sample = 0;
 
 /* INT0 handler: only sets a flag; the next sample carries the TDC mark
    (resolution one sample period). The timer ISR stays the only ADC user. */
-void remember_tdc_pulse() { tdc_pulse_since_last_sample = 1; }
+void remember_tdc_pulse()
+{
+    tdc_pulse_since_last_sample = 1;    /* picked up by the next timer ISR */
+}
 
 /* Timer1 compare match: one sample per period. The conversion starts a
    fixed time after the match -> constant delay, no jitter.
@@ -61,9 +64,16 @@ ISR(TIMER1_COMPA_vect)
        very last statement. Direct port access (~0.1 us) instead of
        digitalWrite (~4 us). Check: D0 square wave, one D1 pulse per sample. */
     uint16_t sample_with_tdc_flag = 0;  /* placeholder */
-    adc_samples_with_tdc_flag[number_of_samples_recorded++] = sample_with_tdc_flag;
+
+    /* store and advance the write index */
+    adc_samples_with_tdc_flag[number_of_samples_recorded] = sample_with_tdc_flag;
+    number_of_samples_recorded++;
+
     /* no bounds check in C: stop before writing past the buffer */
-    if (number_of_samples_recorded >= SAMPLES_PER_BLOCK) { TIMSK1 = 0; block_complete = true; }
+    if (number_of_samples_recorded >= SAMPLES_PER_BLOCK) {
+        TIMSK1 = 0;                         /* compare interrupt off: no more samples */
+        block_complete = true;              /* tells loop() to print */
+    }
 }
 
 /* CTC mode: TCNT1 counts 0..OCR1A, then restarts and raises the interrupt,
@@ -83,16 +93,16 @@ void start_timer1_sampling_clock()
     OCR1A  = 0;                         /* placeholder */
     TCNT1  = 0;
     TIFR1  = _BV(OCF1A);                /* writing 1 clears a stale flag (AVR rule) */
-    TIMSK1 = _BV(OCIE1A);
+    TIMSK1 = _BV(OCIE1A);               /* enable the compare-match interrupt */
     interrupts();
 }
 
 void setup()
 {
     Serial.begin(115200);
-    pinMode(8, OUTPUT);
-    pinMode(9, OUTPUT);
-    pinMode(2, INPUT);
+    pinMode(8, OUTPUT);                 /* logic analyzer D0: sample clock */
+    pinMode(9, OUTPUT);                 /* logic analyzer D1: ISR duration */
+    pinMode(2, INPUT);                  /* TDC pulses of the engine-sim chip */
     /* the 50 us TDC pulse is too short for polling -> edge interrupt */
     attachInterrupt(digitalPinToInterrupt(2), remember_tdc_pulse, RISING);
     Serial.println(F("# Sheet 4.2: Timer1 sampling of the knock signal"));
@@ -104,24 +114,38 @@ void loop()
 {
     uint16_t sample_index, tdc_sample_index;
 
+    /* --- 1. record one block ------------------------------------------ */
     /* reset before the timer starts, so the ISR cannot interfere */
-    number_of_samples_recorded = 0; block_complete = false; tdc_pulse_since_last_sample = 0;
+    number_of_samples_recorded = 0;
+    block_complete = false;
+    tdc_pulse_since_last_sample = 0;
     start_timer1_sampling_clock();
-    uint32_t wait_loop_passes = 0;      /* seconds vs. 80 ms per block: trips only if the timer never runs */
-    while (!block_complete && ++wait_loop_passes < 3000000UL) { }
-    if (!block_complete) { Serial.println(F("# timeout: Timer1 not running")); delay(1000); return; }
 
-    /* timer stopped -> the single ADC is free for the slow signal */
+    /* wait until the ISR reports a full buffer; the counter limit means
+       seconds vs. 80 ms per block, so it trips only if the timer never runs */
+    uint32_t wait_loop_passes = 0;
+    while (!block_complete && ++wait_loop_passes < 3000000UL) { }
+    if (!block_complete) {
+        Serial.println(F("# timeout: Timer1 not running"));
+        delay(1000);
+        return;                         /* try again in the next loop() */
+    }
+
+    /* timer stopped -> the single ADC is free for the slow signal (d) */
     int potentiometer_code = analogRead(A0);
 
+    /* --- 2. print the block as CSV ------------------------------------ */
     /* bits 0..9 = ADC code, bit 15 = TDC flag */
     Serial.println(F("n,adc,tdc"));
     for (sample_index = 0; sample_index < SAMPLES_PER_BLOCK; sample_index++) {
-        Serial.print(sample_index); Serial.print(',');
-        Serial.print(adc_samples_with_tdc_flag[sample_index] & 0x03FF); Serial.print(',');
+        Serial.print(sample_index);
+        Serial.print(',');
+        Serial.print(adc_samples_with_tdc_flag[sample_index] & 0x03FF);
+        Serial.print(',');
         Serial.println(adc_samples_with_tdc_flag[sample_index] >> 15);
     }
 
+    /* --- 3. noise in the quiet window --------------------------------- */
     /* (c) noise in the quiet window: there the signal is offset + sensor
        noise only. One degree lasts 1 / (6 rpm) s. Float is fine here
        (a few operations per block); it is avoided only in the ISR. */
@@ -129,34 +153,57 @@ void loop()
     /* TODO (c): window start/end in degrees * samples_per_degree, as integer
        indices, rounded INWARDS (ceil / floor) so that every used sample
        lies inside 140..175 deg. Check: at 3000 rpm about 10 samples per window. */
-    uint16_t first_sample_in_quiet_window = 0, last_sample_in_quiet_window = 0;  /* placeholder */
+    uint16_t first_sample_in_quiet_window = 0;  /* placeholder */
+    uint16_t last_sample_in_quiet_window = 0;   /* placeholder */
     (void)samples_per_degree;           /* silences "unused" */
+
     /* running sums; long because 400 * 1023 overflows the 16-bit int */
-    long sum_of_codes = 0; float sum_of_squared_codes = 0; uint16_t number_of_quiet_samples = 0;
+    long sum_of_codes = 0;
+    float sum_of_squared_codes = 0;
+    uint16_t number_of_quiet_samples = 0;
+
+    /* every flagged sample is a TDC; add up the window samples after it */
     for (tdc_sample_index = 0; tdc_sample_index < SAMPLES_PER_BLOCK; tdc_sample_index++) {
-        if (!(adc_samples_with_tdc_flag[tdc_sample_index] & 0x8000)) continue;
+        if (!(adc_samples_with_tdc_flag[tdc_sample_index] & 0x8000)) continue;   /* not a TDC */
+        /* window samples; stop at the end of the buffer */
         for (sample_index = tdc_sample_index + first_sample_in_quiet_window;
              sample_index <= tdc_sample_index + last_sample_in_quiet_window && sample_index < SAMPLES_PER_BLOCK;
              sample_index++) {
             int adc_code = adc_samples_with_tdc_flag[sample_index] & 0x03FF;
             /* square in float: adc_code * adc_code overflows int above 181 */
-            sum_of_codes += adc_code; sum_of_squared_codes += (float)adc_code * adc_code; number_of_quiet_samples++;
+            sum_of_codes += adc_code;
+            sum_of_squared_codes += (float)adc_code * adc_code;
+            number_of_quiet_samples++;
         }
     }
-    Serial.print(F("# pot: code ")); Serial.print(potentiometer_code);
-    Serial.print(F(" = ")); Serial.print(potentiometer_code * 5.0 / 1024.0, 3); Serial.println(F(" V"));
+
+    /* --- 4. summary lines ('#' = ignored by the CSV reader) ------------- */
+    /* (d) potentiometer: code and voltage, 1 LSB = 5 V / 1024 */
+    Serial.print(F("# pot: code "));
+    Serial.print(potentiometer_code);
+    Serial.print(F(" = "));
+    Serial.print(potentiometer_code * 5.0 / 1024.0, 3);
+    Serial.println(F(" V"));
+
+    /* mean and std of the quiet-window codes (std needs >= 2 samples) */
     if (number_of_quiet_samples > 1) {
         float mean_code_lsb = (float)sum_of_codes / number_of_quiet_samples;
         /* sample std (n - 1). One-pass variance subtracts two large, nearly
            equal floats (~2e7): fine for this noise, but a std far below
            1 LSB is only roughly resolved (two passes would avoid this). */
         float std_dev_lsb = sqrt((sum_of_squared_codes - number_of_quiet_samples * mean_code_lsb * mean_code_lsb) / (number_of_quiet_samples - 1));
-        Serial.print(F("# quiet window samples ")); Serial.print(first_sample_in_quiet_window);
-        Serial.print(F("..")); Serial.print(last_sample_in_quiet_window);
-        Serial.print(F(" after TDC, n = ")); Serial.print(number_of_quiet_samples);
-        Serial.print(F(", mean = ")); Serial.print(mean_code_lsb, 2);
-        Serial.print(F(" LSB, std = ")); Serial.print(std_dev_lsb, 2);
-        Serial.print(F(" LSB = ")); Serial.print(std_dev_lsb * 5000.0 / 1024.0, 1);
+        Serial.print(F("# quiet window samples "));
+        Serial.print(first_sample_in_quiet_window);
+        Serial.print(F(".."));
+        Serial.print(last_sample_in_quiet_window);
+        Serial.print(F(" after TDC, n = "));
+        Serial.print(number_of_quiet_samples);
+        Serial.print(F(", mean = "));
+        Serial.print(mean_code_lsb, 2);
+        Serial.print(F(" LSB, std = "));
+        Serial.print(std_dev_lsb, 2);
+        Serial.print(F(" LSB = "));
+        Serial.print(std_dev_lsb * 5000.0 / 1024.0, 1);     /* LSB -> mV */
         Serial.println(F(" mV"));
     }
     delay(200);                         /* Timer0 (millis) still runs */

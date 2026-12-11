@@ -199,14 +199,14 @@ for the ESP32 -- if the late count is not 0, increase
 \begin{solution}
 a) $\texttt{OCR1A}=2\cdot\texttt{SAMPLING\_PERIOD\_US}-1=399$ (\SI{2}{MHz}
 timer clock).
-\inputcode[firstline=47,lastline=76]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+\inputcode[firstline=55,lastline=88]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
 The Timer0 overflow ISR (\texttt{millis()}, every \SI{1.024}{ms}, a few
 \si{\micro s} long) can delay the Timer1 ISR, i.e.\ cause sampling jitter
 (Sheet~4); the Timer1 ISR itself starts with a constant latency.
 
 b) Folding rule and valve-burst start:
-\inputcode[firstline=84,lastline=90]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
-\inputcode[firstline=112,lastline=113]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+\inputcode[firstline=96,lastline=104]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
+\inputcode[firstline=132,lastline=133]{solutions/wokwi/sheet05_alias_uno/sketch.ino}
 Peaks after ten blocks (PC emulation of the sketches with the same engine
 model; your Wokwi run should agree within the frequency resolution):
 \begin{center}\small
@@ -242,7 +242,7 @@ only because the CPU does nothing but sampling during the block
 regular \SI{120}{\micro s} steps.
 
 c) Deadline loop:
-\inputcode[firstline=49,lastline=55]{solutions/wokwi/sheet05_alias_esp32/sketch.ino}
+\inputcode[firstline=59,lastline=65]{solutions/wokwi/sheet05_alias_esp32/sketch.ino}
 At \SI{25}{kHz} all components lie below $f_s/2=\SI{12.5}{kHz}$ and appear at
 their true frequencies (\SI{6500}{Hz}, \SI{10525}{Hz} with power ratio
 $0.24\approx0.5^2$ as in the model, valve \SI{8000}{Hz}). At \SI{16.67}{kHz}
@@ -310,7 +310,7 @@ aliases exactly onto the knock frequency; white noise (bandwidth
 
 \begin{solution}
 a) Implementations:
-\inputcode[firstline=55,lastline=78]{solutions/wokwi/sheet05_recon/sketch.ino}
+\inputcode[firstline=57,lastline=83]{solutions/wokwi/sheet05_recon/sketch.ino}
 ZOH error of $x=\sin(\omega t+\varphi)$ at $t=nT_s+u$:
 $e=\sin(\alpha+\omega u)-\sin\alpha$; averaged over the phase
 $\alpha$: $\overline{e^2}=\tfrac12|\e^{\jj\omega u}-1|^2=1-\cos\omega u$;
@@ -352,10 +352,10 @@ reconstruction is perfect -- of the wrong signal.
 
 c) Key code (RC decay factor and update, Butterworth sections, amplitude
 measurement):
-\inputcode[firstline=127,lastline=129]{solutions/wokwi/sheet05_antialias/sketch.ino}
-\inputcode[firstline=133,lastline=137]{solutions/wokwi/sheet05_antialias/sketch.ino}
-\inputcode[firstline=141,lastline=147]{solutions/wokwi/sheet05_antialias/sketch.ino}
-\inputcode[firstline=165,lastline=181]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=175,lastline=177]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=183,lastline=187]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=191,lastline=198]{solutions/wokwi/sheet05_antialias/sketch.ino}
+\inputcode[firstline=225,lastline=243]{solutions/wokwi/sheet05_antialias/sketch.ino}
 Results ($f_c=\SI{12}{kHz}$; ``noise'' = noise PSD in \SIrange{5}{11}{kHz}
 after sampling relative to the unaliased analog noise PSD):
 \begin{center}\small

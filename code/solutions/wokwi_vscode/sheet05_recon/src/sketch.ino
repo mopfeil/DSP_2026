@@ -33,14 +33,16 @@
 #define FIRST_EVALUATED_POINT   (2 * SINC_HALF_LENGTH * FINE_POINTS_PER_SAMPLE)
 #define END_OF_EVALUATED_POINTS (FINE_GRID_LENGTH - FIRST_EVALUATED_POINT)
 
+/* the reconstruction methods; NUMBER_OF_METHODS counts them */
 enum { ZERO_ORDER_HOLD, LINEAR, PLAIN_SINC, HANN_SINC, NUMBER_OF_METHODS };
 
-static float samples[NUMBER_OF_SAMPLES];
+static float samples[NUMBER_OF_SAMPLES];    /* x[n] of the current test sine */
 /* kernel value for every fine-grid position inside an interval and every
    term of the sum: computing sin/cos per term would make the program
    ~30 times slower (double runs in software on the ESP32)             */
 static float kernel_table[2][FINE_POINTS_PER_SAMPLE][KERNEL_TERMS];
 
+/* sinc(u) = sin(pi u) / (pi u), with the limit 1 at u = 0 */
 static double sinc(double u)
 {
     return fabs(u) < 1e-12 ? 1.0 : sin(M_PI * u) / (M_PI * u);
@@ -61,9 +63,12 @@ static double reconstruct_zero_order_hold(int fine_index)
 /* (a2) Straight line from x[n] to x[n+1]; the last sample is held. */
 static double reconstruct_linear(int fine_index)
 {
+    /* interval n and the position u in it (0 <= u < 1) */
     int sample_index = fine_index / FINE_POINTS_PER_SAMPLE;
     double fraction = (double)(fine_index % FINE_POINTS_PER_SAMPLE) / FINE_POINTS_PER_SAMPLE;
+    /* no x[n+1] after the last sample: hold it */
     if (sample_index + 1 >= NUMBER_OF_SAMPLES) return samples[sample_index];
+    /* weighted mean of the two neighbouring samples */
     return (1.0 - fraction) * samples[sample_index] + fraction * samples[sample_index + 1];
 }
 
@@ -72,8 +77,8 @@ static double reconstruct_linear(int fine_index)
    smoothly to 0 at |u| = K+1.                                          */
 static double interpolation_kernel(double u, bool use_hann_taper)
 {
-    if (!use_hann_taper) return sinc(u);
-    if (fabs(u) >= SINC_HALF_LENGTH + 1) return 0.0;
+    if (!use_hann_taper) return sinc(u);    /* plain: cut off by the sum limits */
+    if (fabs(u) >= SINC_HALF_LENGTH + 1) return 0.0;   /* outside the taper */
     return sinc(u) * (0.5 + 0.5 * cos(M_PI * u / (SINC_HALF_LENGTH + 1)));
 }
 
@@ -81,27 +86,33 @@ static double interpolation_kernel(double u, bool use_hann_taper)
 static void build_kernel_tables(void)
 {
     int taper, position, term;
-    for (taper = 0; taper < 2; taper++)
-        for (position = 0; position < FINE_POINTS_PER_SAMPLE; position++)
-            for (term = 0; term < KERNEL_TERMS; term++) {
+    for (taper = 0; taper < 2; taper++) {                               /* plain, Hann */
+        for (position = 0; position < FINE_POINTS_PER_SAMPLE; position++) {   /* inside the interval */
+            for (term = 0; term < KERNEL_TERMS; term++) {               /* k = n-K .. n+K+1 */
                 double u = (double)position / FINE_POINTS_PER_SAMPLE - (term - SINC_HALF_LENGTH);
                 kernel_table[taper][position][term] = (float)interpolation_kernel(u, taper == 1);
             }
+        }
+    }
 }
 
 /* x_r(t) = sum_k x[k] kernel(t/T - k); float sum, the FPU does float only */
 static double reconstruct_sinc(int fine_index, bool use_hann_taper)
 {
-    int sample_index = fine_index / FINE_POINTS_PER_SAMPLE, term;
+    int sample_index = fine_index / FINE_POINTS_PER_SAMPLE;
+    int term;
+    /* the precomputed weights for this position inside the interval */
     const float *kernel = kernel_table[use_hann_taper][fine_index % FINE_POINTS_PER_SAMPLE];
     float sum = 0.0f;
     for (term = 0; term < KERNEL_TERMS; term++) {
         int k = sample_index - SINC_HALF_LENGTH + term;
+        /* samples outside the record count as 0 */
         if (k >= 0 && k < NUMBER_OF_SAMPLES) sum += samples[k] * kernel[term];
     }
     return sum;
 }
 
+/* value of method "method" at fine-grid point fine_index */
 static double reconstruct(int method, int fine_index)
 {
     switch (method) {
@@ -112,20 +123,24 @@ static double reconstruct(int method, int fine_index)
     }
 }
 
+/* the ADC: every FINE_POINTS_PER_SAMPLE-th point of the fine grid */
 static void sample_sine(double frequency_hz)
 {
     int sample_index;
-    for (sample_index = 0; sample_index < NUMBER_OF_SAMPLES; sample_index++)
+    for (sample_index = 0; sample_index < NUMBER_OF_SAMPLES; sample_index++) {
         samples[sample_index] = (float)original_signal(frequency_hz, sample_index * FINE_POINTS_PER_SAMPLE);
+    }
 }
 
 /* one pass over the fine grid for all methods: the sine is computed once */
 static void measure_nmse_db(double frequency_hz, double nmse_db[NUMBER_OF_METHODS])
 {
-    double error_energy[NUMBER_OF_METHODS] = {0}, signal_energy = 0.0;
+    double error_energy[NUMBER_OF_METHODS] = {0};
+    double signal_energy = 0.0;
     int fine_index, method;
     sample_sine(frequency_hz);
     for (fine_index = FIRST_EVALUATED_POINT; fine_index < END_OF_EVALUATED_POINTS; fine_index++) {
+        /* original value once, then the error of every method */
         double original = original_signal(frequency_hz, fine_index);
         signal_energy += original * original;
         for (method = 0; method < NUMBER_OF_METHODS; method++) {
@@ -133,14 +148,20 @@ static void measure_nmse_db(double frequency_hz, double nmse_db[NUMBER_OF_METHOD
             error_energy[method] += error * error;
         }
     }
-    for (method = 0; method < NUMBER_OF_METHODS; method++)
+    /* normalised error energy in dB */
+    for (method = 0; method < NUMBER_OF_METHODS; method++) {
         nmse_db[method] = 10.0 * log10(error_energy[method] / signal_energy);
+    }
 }
 
+/* 10 sampling intervals from sample 400 on: original and reconstruction
+   (the 8 kHz sine must already be sampled) */
 static void plot_reconstruction(int method, const char *title)
 {
-    static double original_curve[10 * FINE_POINTS_PER_SAMPLE], reconstructed_curve[10 * FINE_POINTS_PER_SAMPLE];
-    int point, first_point = 400 * FINE_POINTS_PER_SAMPLE;
+    static double original_curve[10 * FINE_POINTS_PER_SAMPLE];
+    static double reconstructed_curve[10 * FINE_POINTS_PER_SAMPLE];
+    int point;
+    int first_point = 400 * FINE_POINTS_PER_SAMPLE;
     for (point = 0; point < 10 * FINE_POINTS_PER_SAMPLE; point++) {
         original_curve[point] = original_signal(8000.0, first_point + point);
         reconstructed_curve[point] = reconstruct(method, first_point + point);
@@ -152,23 +173,35 @@ static void plot_reconstruction(int method, const char *title)
    10 kHz alias; frequency from the zero crossings of the reconstruction. */
 static void reconstruct_tone_above_nyquist(void)
 {
-    double error_to_original = 0.0, error_to_alias = 0.0, original_energy = 0.0, alias_energy = 0.0, previous = 0.0;
-    int fine_index, zero_crossings = 0, first_crossing = -1, last_crossing = -1;
+    double error_to_original = 0.0;
+    double error_to_alias = 0.0;
+    double original_energy = 0.0;
+    double alias_energy = 0.0;
+    double previous = 0.0;              /* reconstruction at the previous point */
+    int fine_index;
+    int zero_crossings = 0;
+    int first_crossing = -1;
+    int last_crossing = -1;
     sample_sine(15000.0);
     for (fine_index = FIRST_EVALUATED_POINT; fine_index < END_OF_EVALUATED_POINTS; fine_index++) {
-        double reconstructed = reconstruct(HANN_SINC, fine_index), original = original_signal(15000.0, fine_index);
+        double reconstructed = reconstruct(HANN_SINC, fine_index);
+        double original = original_signal(15000.0, fine_index);
         /* sin(2 pi 15 kHz n/fs + 0.7) = sin(2 pi (15 - 25) kHz n/fs + 0.7) */
         double alias = original_signal(-10000.0, fine_index);
+        /* error energies against both candidates */
         error_to_original += (reconstructed - original) * (reconstructed - original);
         error_to_alias += (reconstructed - alias) * (reconstructed - alias);
         original_energy += original * original;
         alias_energy += alias * alias;
+        /* sign change = zero crossing */
         if (fine_index > FIRST_EVALUATED_POINT && (previous < 0.0) != (reconstructed < 0.0)) {
             if (first_crossing < 0) first_crossing = fine_index;
-            last_crossing = fine_index; zero_crossings++;
+            last_crossing = fine_index;
+            zero_crossings++;
         }
         previous = reconstructed;
     }
+    /* frequency = (crossings - 1) / 2 periods per time between first and last */
     printf("\nb) 15 kHz tone sampled at %.0f Hz and sinc-reconstructed:\n", SAMPLING_RATE_HZ);
     printf("   NMSE = %.2f dB, zero-crossing frequency of the original %.0f Hz,"
            " of the reconstruction %.0f Hz\n", 10.0 * log10(error_to_original / original_energy), 15000.0,
@@ -185,12 +218,14 @@ static void run_all_measurements(void)
     int table_index;
 
     build_kernel_tables();
+
+    /* a) table: NMSE of every method for every test frequency */
     printf("a) fs = %.0f Hz, fine grid %d x oversampled, sinc kernel +-%d samples\n",
            SAMPLING_RATE_HZ, FINE_POINTS_PER_SAMPLE, SINC_HALF_LENGTH);
     printf("   f [Hz]   f/fs    ZOH     ZOH theory   LIN      SINC     WSINC   (NMSE in dB)\n");
     for (table_index = 0; table_index < 7; table_index++) {
         double frequency_hz = test_frequencies_hz[table_index];
-        double omega_times_ts = 2.0 * M_PI * frequency_hz / SAMPLING_RATE_HZ;
+        double omega_times_ts = 2.0 * M_PI * frequency_hz / SAMPLING_RATE_HZ;   /* for the ZOH theory */
         measure_nmse_db(frequency_hz, nmse_db);
         printf("  %6.0f   %5.3f  %7.2f  %7.2f    %7.2f  %7.2f  %7.2f\n", frequency_hz,
                frequency_hz / SAMPLING_RATE_HZ, nmse_db[ZERO_ORDER_HOLD],
@@ -198,7 +233,7 @@ static void run_all_measurements(void)
                nmse_db[LINEAR], nmse_db[PLAIN_SINC], nmse_db[HANN_SINC]);
     }
 
-    /* 8 kHz sine, 0.4 ms = 10 samples */
+    /* a) plots: 8 kHz sine, 0.4 ms = 10 samples */
     sample_sine(8000.0);
     plot_reconstruction(ZERO_ORDER_HOLD, "8 kHz, fs = 25 kHz, 0.4 ms: original (*) and ZOH (o)");
     plot_reconstruction(LINEAR, "8 kHz: original (*) and linear interpolation (o)");
@@ -210,7 +245,7 @@ static void run_all_measurements(void)
 void setup()
 {
     Serial.begin(115200);
-    delay(100);
+    delay(100);              /* let the UART settle, first lines not lost */
     run_all_measurements();
     printf("\ndone.\n");
 }

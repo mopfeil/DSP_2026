@@ -53,8 +53,8 @@ static double uniform_random_0_to_1(void)
 /* Box-Muller: two uniform numbers -> one N(0, 1) number. */
 static double gaussian_random_std_normal(void)
 {
-    double uniform_for_radius = uniform_random_0_to_1(),
-           uniform_for_angle = uniform_random_0_to_1();
+    double uniform_for_radius = uniform_random_0_to_1();   /* sets the size */
+    double uniform_for_angle = uniform_random_0_to_1();    /* sets the sign */
     return sqrt(-2.0 * log(uniform_for_radius)) * cos(2.0 * M_PI * uniform_for_angle);
 }
 
@@ -63,15 +63,20 @@ static double gaussian_random_std_normal(void)
    and result - input is the quantisation error.                        */
 static double quantise_ideal_adc(double input_value, int number_of_bits)
 {
+    /* 2^N codes share the range 2 -> step = 2 / 2^N (1 LSB) */
     double quantisation_step = 2.0 / (double)(1L << number_of_bits);
-    /* floor(.. + 0.5) rounds correctly also for negative inputs; a cast
+
+    /* nearest code; floor(.. + 0.5) rounds correctly also for negative inputs; a cast
        would truncate towards zero                                       */
     long adc_code = (long)floor(input_value / quantisation_step + 0.5);
-    long largest_adc_code = (1L << (number_of_bits - 1)) - 1,
-         smallest_adc_code = -(1L << (number_of_bits - 1));
+
+    /* clip to the code range of a two's complement N-bit ADC */
+    long largest_adc_code = (1L << (number_of_bits - 1)) - 1;
+    long smallest_adc_code = -(1L << (number_of_bits - 1));
     if (adc_code > largest_adc_code) adc_code = largest_adc_code;
     if (adc_code < smallest_adc_code) adc_code = smallest_adc_code;
-    return adc_code * quantisation_step;
+
+    return adc_code * quantisation_step;    /* code back to input units */
 }
 
 /* SNR = 10 log10(signal power / error power); both sums have the same
@@ -79,13 +84,16 @@ static double quantise_ideal_adc(double input_value, int number_of_bits)
 static double measure_snr_db(const float *ideal_samples, const float *distorted_samples, int number_of_samples)
 {
     /* double sums: a float sum of 10^4 terms would lose several digits */
-    double sum_of_squared_signal = 0.0, sum_of_squared_error = 0.0;
+    double sum_of_squared_signal = 0.0;
+    double sum_of_squared_error = 0.0;
     int sample_index;
     for (sample_index = 0; sample_index < number_of_samples; sample_index++) {
+        /* error = what the imperfection added to the ideal sample */
         double sample_error = (double)distorted_samples[sample_index] - ideal_samples[sample_index];
         sum_of_squared_signal += (double)ideal_samples[sample_index] * ideal_samples[sample_index];
         sum_of_squared_error += sample_error * sample_error;
     }
+    /* power ratio -> dB */
     return 10.0 * log10(sum_of_squared_signal / sum_of_squared_error);
 }
 
@@ -93,10 +101,13 @@ static double measure_snr_db(const float *ideal_samples, const float *distorted_
    fit on the 8 KB stack; float halves the RAM need compared with double. */
 static float *ideal_samples, *distorted_samples;
 
+/* (a), (b) Fills both arrays (ideal sine, quantised sine) and returns
+   their SNR. The phase 0.3 avoids starting exactly on a code boundary. */
 static double measure_snr_of_quantised_sine(double sine_amplitude, int number_of_bits)
 {
     int sample_index;
     for (sample_index = 0; sample_index < SAMPLES_PER_MEASUREMENT; sample_index++) {
+        /* ideal sample at t = n / fs */
         ideal_samples[sample_index] = (float)(sine_amplitude * sin(2.0 * M_PI * TEST_FREQUENCY_HZ * sample_index / SAMPLING_RATE_HZ + 0.3));
         /* quantise the STORED float, so the two arrays differ only by
            the quantisation and not by the float rounding               */
@@ -110,15 +121,20 @@ static double measure_snr_of_quantised_sine(double sine_amplitude, int number_of
    number_of_bits > 0 (part d): the jittered value is also quantised.    */
 static double measure_snr_of_jittered_sampling(double sine_frequency_hz, double jitter_std_s, int number_of_bits)
 {
-    double sine_amplitude = 0.999, sample_seen_by_adc;
+    double sine_amplitude = 0.999;          /* just below full scale */
+    double sample_seen_by_adc;
     int sample_index;
     for (sample_index = 0; sample_index < SAMPLES_PER_MEASUREMENT; sample_index++) {
+        /* reference: the sine at the ideal instant */
         double ideal_sampling_instant_s = sample_index / SAMPLING_RATE_HZ;
         ideal_samples[sample_index] = (float)(sine_amplitude * sin(2.0 * M_PI * sine_frequency_hz * ideal_sampling_instant_s + 0.3));
-        /* solution (c) */
+        /* solution (c): the same sine at the jittered instant */
         sample_seen_by_adc = sine_amplitude * sin(2.0 * M_PI * sine_frequency_hz
                              * (ideal_sampling_instant_s + jitter_std_s * gaussian_random_std_normal()) + 0.3);
-        if (number_of_bits > 0) sample_seen_by_adc = quantise_ideal_adc(sample_seen_by_adc, number_of_bits);
+        /* (d) optionally also quantised */
+        if (number_of_bits > 0) {
+            sample_seen_by_adc = quantise_ideal_adc(sample_seen_by_adc, number_of_bits);
+        }
         distorted_samples[sample_index] = (float)sample_seen_by_adc;
     }
     return measure_snr_db(ideal_samples, distorted_samples, SAMPLES_PER_MEASUREMENT);
@@ -135,14 +151,17 @@ static void run_all_measurements(void)
     /* (float *) cast: a .ino file is compiled as C++ */
     ideal_samples = (float *)malloc(SAMPLES_PER_MEASUREMENT * sizeof(float));
     distorted_samples = (float *)malloc(SAMPLES_PER_MEASUREMENT * sizeof(float));
-    if (!ideal_samples || !distorted_samples) { printf("out of memory\n"); return; }
+    if (!ideal_samples || !distorted_samples) {
+        printf("out of memory\n");
+        return;
+    }
 
     /* ---------------- a) + b) quantisation ---------------- */
     /* per N: full scale and -20 dBFS (signal power / 100) next to the rule */
     printf("a/b) quantised sine, f0 = %.1f Hz, fs = %.0f Hz, %d samples\n",
            TEST_FREQUENCY_HZ, SAMPLING_RATE_HZ, SAMPLES_PER_MEASUREMENT);
     printf("  N   SNR(full scale)  6.02N+1.76   SNR(-20 dBFS)  expected\n");
-    for (table_index = 0; table_index < 13; table_index++) {
+    for (table_index = 0; table_index < 13; table_index++) {     /* N = 4 .. 16 */
         int number_of_bits = 4 + table_index;
         double quantisation_step = 2.0 / (double)(1L << number_of_bits);
         /* the largest code is +1 - step: amplitude 1 - step/2 reaches it
@@ -154,6 +173,7 @@ static void run_all_measurements(void)
         printf(" %2d   %8.2f dB     %8.2f dB    %8.2f dB   %8.2f dB\n",
                number_of_bits, measured_snr_full_scale_db, predicted_snr_db, measured_snr_minus_20_dbfs_db, predicted_snr_db - 20.0);
     }
+    /* plot the deviation from the rule (large for small N) */
     ap_size(52, 12);
     ap_stem(snr_deviation_from_rule_db, 13, "SNR(measured) - (6.02N+1.76) [dB] for N = 4..16");
     ap_size(72, 20);                            /* back to the default */
@@ -161,30 +181,37 @@ static void run_all_measurements(void)
     /* ---------------- c) jitter alone ---------------- */
     printf("\nc) ideal sampling with Gaussian timing jitter\n");
     printf("  f [Hz]   sigma_j [us]   SNR meas [dB]   -20log10(2 pi f sj) [dB]\n");
-    for (jitter_index = 0; jitter_index < 3; jitter_index++)
+    for (jitter_index = 0; jitter_index < 3; jitter_index++) {
         for (table_index = 0; table_index < 6; table_index++) {
+            /* number_of_bits = 0: no quantiser, the error is jitter only */
             double measured_snr_db = measure_snr_of_jittered_sampling(test_frequencies_hz[table_index], jitter_std_values_s[jitter_index], 0);
+            /* rule: slope of the sine (2 pi f A) times sigma_j */
             double predicted_snr_db = -20.0 * log10(2.0 * M_PI * test_frequencies_hz[table_index] * jitter_std_values_s[jitter_index]);
             printf("  %7.0f   %6.1f        %8.2f        %8.2f\n",
                    test_frequencies_hz[table_index], jitter_std_values_s[jitter_index] * 1e6, measured_snr_db, predicted_snr_db);
         }
+    }
 
     /* ---------------- d) 12-bit ADC + jitter: ENOB ---------------- */
     /* ENOB = N of an ideal ADC with the same SNR (the rule solved for N) */
     printf("\nd) 12-bit quantiser plus jitter: SNR and ENOB = (SNR-1.76)/6.02\n");
     printf("  f [Hz]   sigma_j [us]   SNR [dB]   ENOB [bit]\n");
-    for (jitter_index = 0; jitter_index < 3; jitter_index++)
+    for (jitter_index = 0; jitter_index < 3; jitter_index++) {
         /* frequency table entries 0, 1, 3, 5 */
         for (table_index = 0; table_index < 6; table_index += (table_index == 0 ? 1 : 2)) {
+            /* 12 bits: quantisation and jitter noise add up */
             double measured_snr_db = measure_snr_of_jittered_sampling(test_frequencies_hz[table_index], jitter_std_values_s[jitter_index], 12);
             printf("  %7.0f   %6.1f      %7.2f     %5.2f\n",
                    test_frequencies_hz[table_index], jitter_std_values_s[jitter_index] * 1e6, measured_snr_db, (measured_snr_db - 1.76) / 6.02);
         }
+    }
     /* equal noise: -20 log10(2 pi f sj) = 6.02*12 + 1.76, solved for f */
     printf("  frequency where jitter noise = 12-bit quantisation noise, "
            "sigma_j = 1 us: %.1f Hz\n",
            pow(10.0, -(6.02 * 12 + 1.76) / 20.0) / (2.0 * M_PI * 1e-6));
-    free(ideal_samples); free(distorted_samples);   /* a rerun would leak 80 KB */
+    /* a rerun would leak 80 KB */
+    free(ideal_samples);
+    free(distorted_samples);
 }
 
 /* The program runs ONCE in setup(); printf also goes to the Serial Monitor. */
