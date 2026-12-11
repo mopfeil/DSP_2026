@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet 4 crank-angle program flow</title>
+<meta name="claude:search" content="Flowchart of the Sheet 4 crank-angle exercise solution on the ESP32: a simulation records the ion current at 50 kHz and time-stamps the 60-2 crank edges; step a) gives every edge an angle from the gap and the cam level, step b) resamples the signal onto a 0.5 degree grid with two linear interpolations, step c) correlates every engine cycle with the first one in the time and the angle domain. Includes an interpolation diagram, the heap arrays and a step and result table. Lecture explainer for Exercise 4.4.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lecture explainer, exact and calm
+   IDEA a datasheet timing chart: swimlanes, signal traces, a reference table
+   PICTURE four lanes left to right: simulation, a) edge angles, b) grid, c) comparison; then the two interpolations
+   COLOUR white / black, signal red for data handed between steps, concrete grey lanes
+   TYPE Archivo wide 800 for titles, Archivo for text
+   LAYOUT title, flowchart full width, interpolation figure, memory + reasons, table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#ececec);--mute:light-dark(#5a5a5a,#a8a8a8);--lane:light-dark(#f1f1ee,#181818);--hw:light-dark(#dcdcd7,#2a2a2a);--red:light-dark(#e4002b,#ff4d5e);--rule:light-dark(#0b0b0b,#ececec)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--red);padding-bottom:12px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;max-width:80ch}
+.meta{color:var(--mute);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:16px 0 0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border:1.5px solid var(--ink);border-radius:3px;flex:none}
+.sw.hx{clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%);background:var(--ink)}
+.sw.dt{border-style:dashed}
+.sw.ln{height:0;border:0;border-top:2.5px dashed var(--red);border-radius:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.flow{min-width:960px;width:100%;height:auto;display:block}
+.anat{min-width:760px;width:100%;height:auto;display:block}
+svg text{font-family:Archivo,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-weight:700;font-size:12.5px}
+svg .s{font-size:11px}
+svg .lab{font-size:11px;paint-order:stroke;stroke:var(--lane);stroke-width:4px;stroke-linejoin:round}
+svg .lab.r{fill:var(--red);font-weight:600}
+svg .lane{fill:var(--lane)}
+svg .hd{font-weight:800;font-size:13.5px;font-stretch:112%}
+svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+svg .box.data{stroke-dasharray:5 3}
+svg .a{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .a.r{stroke:var(--red);stroke-width:2;stroke-dasharray:6 4}
+svg .tr{fill:none;stroke:var(--ink);stroke-width:2}
+svg .tr.r{stroke:var(--red)}
+svg .grid{stroke:var(--mute);stroke-width:1;stroke-dasharray:2 4}
+svg .ax{stroke:var(--ink);stroke-width:1.2}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px;align-items:start}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:12em minmax(0,1fr) 4.5em;gap:12px;align-items:center;font-size:14px}
+.bar .tk{height:22px;background:var(--lane);position:relative}
+.bar .tk i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .tk i.r{background:var(--red)}
+.bar b{font-weight:600}
+.bar code{font-size:13px}
+.bar .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+thead th{border-bottom:2.5px solid var(--rule);font-weight:700}
+td:first-child{font-weight:600}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:400}.bar{grid-template-columns:8.5em minmax(0,1fr) 4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the Sheet 4 crank-angle sketch runs</h1>
+<p class="lead">This sketch has no circuit and no interrupts. It runs once in <code>setup()</code> and goes through four stages in order. First a simulation records what an engine control unit would see during a 0.5&nbsp;s speed ramp from 1500 to 4500&nbsp;rpm: the ion current sampled at 50&nbsp;kHz and a 2&nbsp;µs time stamp for every crank edge. Then a) gives every edge a crank angle, b) resamples the signal onto a 0.5° grid, and c) compares the engine cycles in the time and the angle domain. Each stage reads the arrays the stage before it filled.</p>
+<ul class="key">
+<li><span class="sw"></span>code that runs</li>
+<li><span class="sw hx"></span>decision</li>
+<li><span class="sw dt"></span>array on the heap</li>
+<li><span class="sw ln"></span>data read by a later stage</li>
+</ul>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<figure>
+<div class="scroll"><svg id="flow" class="flow" viewBox="0 0 1100 900" role="img" aria-label="Flowchart in four lanes: the simulation fills the sample and edge arrays; stage a assigns an angle to every edge; stage b computes one signal value per 0.5 degree grid point; stage c correlates each cycle with the first one and prints a table and two plots."></svg></div>
+<figcaption>Read each lane top to bottom, then go on to the next lane on the right. The numbers in the print boxes are the output of the reference solution with <code>CAPTURE_TIMER_TICK_S = 2e-6</code>.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--lane)"><div class="wrap">
+<h2>Two interpolations per grid point</h2>
+<p>A grid angle θ<sub>m</sub> almost never falls on a crank edge, and the time that belongs to it almost never falls on a sample. Step b) therefore interpolates twice. (b1) Angle to time: the two edges around θ<sub>m</sub> give a straight line from angle to time. (b2) Time to value: the two samples around that time give a straight line from time to value.</p>
+<figure>
+<div class="scroll"><svg id="anat" class="anat" viewBox="0 0 1000 400" role="img" aria-label="Left: crank angle over time with three edges 6 degrees apart; the grid angle is read across to the line between two edges and down to its time. Right: a zoom on the samples around that time; the value is read on the straight line between the two neighbouring samples."></svg></div>
+<figcaption>Drawn at 3000&nbsp;rpm, where 6° take 333&nbsp;µs and hold about 17 samples. An edge stamp is up to one capture tick late. At 4500&nbsp;rpm the crank turns 27000°/s, so 2&nbsp;µs cost at most 0.054°, which is exactly the largest grid error the program reports.</figcaption>
+</figure>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>What sits on the heap</h2>
+<p>All long arrays are taken with <code>malloc()</code> at the start and freed at the end. The static RAM segment of the ESP32 is too small for them.</p>
+<div class="bars" id="bars"></div>
+<p class="meta" style="margin-top:12px">Sizes for the maximum lengths in the defines. Samples are stored as int16 (0.1&nbsp;mV per LSB) and the grid as float. With double everywhere the arrays would not fit. Edge times stay double: 0.5&nbsp;s in 2&nbsp;µs steps needs more than the 7 digits of a float.</p>
+</div>
+<div>
+<h2>Why it is built this way</h2>
+<p><b>Only what an ECU knows.</b> Steps a) to c) use only the edge stamps, the cam level and the samples. The true angle is stored solely to grade the grid in b), never to compute it.</p>
+<p><b>Gap by ratio, not by time.</b> The gap interval is about 3 times the previous one at every speed. A fixed time threshold would fail during the ramp; the ratio threshold of 2 lies safely between 1 and 3.</p>
+<p><b>Angles never wrap.</b> The edge angles keep counting past 720°. The interpolation in b) therefore never has to bridge a jump from 714° back to 0°.</p>
+<p><b>One pass over the edges.</b> The grid angles only grow, so <code>edge_below</code> only moves forward. All 17245 grid points together walk through the 1449 edges once.</p>
+<p><b>Same cycle start in both domains.</b> In c) each time-domain segment starts exactly at its cycle start. The correlation still collapses, because a faster cycle is shorter: the ion peaks arrive earlier and no longer line up with cycle 1.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What each stage produces</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Stage</th><th>Reads</th><th>Result (reference solution)</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</div></section>
+
+<script>
+{
+const F=document.getElementById('flow'),AN=document.getElementById('anat');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- flowchart: four lanes 254 wide, boxes at lane+10, 222 wide ---------- */
+const LX=[12,286,560,834];
+const bx=(lane,y,h,k,l)=>({x:LX[lane]+10,y,w:222,h,k,l});
+const B=[
+ /* lane 0: simulation */
+ bx(0,56,52,'',['setup(): runs once','calls run_simulation_and_analysis()']),
+ bx(0,128,52,'',['Allocate the heap arrays','≈ 196 KB, else "out of memory"']),
+ bx(0,200,52,'',['Engine at 1500 rpm, knock off','same ion shape in every cycle']),
+ bx(0,272,52,'',['For every sample n < 25000','t = n · 20 µs  (fs = 50 kHz)']),
+ bx(0,344,66,'',['Sample the ion current','es_ion() → int16, 0.1 mV per LSB','every 5th sample: true angle']),
+ bx(0,434,52,'',['Ramp the rpm, advance 20 µs','θ unwrapped: +720° per cycle']),
+ bx(0,510,66,'hex',['6° tooth positions crossed ?','yes: edge time interpolated','in the step; 58 and 59 missing']),
+ bx(0,600,52,'',['Stamp = next 2 µs tick','cam level latched with it']),
+ bx(0,676,44,'',['Print: 1449 crank edges']),
+ bx(0,742,40,'data',['ion_samples_lsb[25000]']),
+ bx(0,790,40,'data',['edge_time_s[], cam_level_at_edge[]']),
+ bx(0,838,40,'data',['true angle, every 5th sample']),
+ /* lane 1: a) */
+ bx(1,56,52,'',['For every edge k ≥ 2','Δk = t[k] − t[k−1], and Δk−1']),
+ bx(1,132,56,'hex',['Gap: Δk > 2 · Δk−1 ?','three pitches instead of one']),
+ bx(1,212,66,'hex',['Synchronised already ?','no: at the first gap the edge gets','0° if cam HIGH, else 360°']),
+ bx(1,302,66,'',['yes: angle = previous + 6°','+18° across the gap','never wrapped at 720°']),
+ bx(1,392,56,'hex',['Gap not on n · 360° ?','yes: print a warning']),
+ bx(1,472,52,'',['Print a)','edge #57 at 37.23 ms → 360°']),
+ bx(1,742,40,'data',['edge_angle_deg[]  (unwrapped)']),
+ /* lane 2: b) */
+ bx(2,56,52,'',['For every grid point m','θm = θ0 + m · 0.5°,  θ0 = 360°']),
+ bx(2,132,56,'hex',['θm past the last edge ?','yes: stop, no extrapolation']),
+ bx(2,212,52,'',['Move edge_below forward','until the next edge is ≥ θm']),
+ bx(2,288,52,'',['(b1) angle → time','t linear between the 2 edges']),
+ bx(2,364,56,'hex',['t past the last sample ?','yes: stop']),
+ bx(2,444,52,'',['(b2) time → value','signal_value_at_time(t)']),
+ bx(2,520,52,'',['Every 1440th point','remember the cycle start time']),
+ bx(2,596,52,'',['Grade against the true angle','error wrapped to ±360°']),
+ bx(2,676,52,'',['Print b): 17245 grid points','max 0.054°, rms 0.023°']),
+ bx(2,790,40,'data',['signal_on_angle_grid[] (float)']),
+ bx(2,838,40,'data',['cycle_start_time_s[]']),
+ /* lane 3: c) */
+ bx(3,56,52,'',['Cycle 1 = reference','3139 samples long (1912 rpm)']),
+ bx(3,132,52,'',['For every complete cycle i','start sample from its start time']),
+ bx(3,208,52,'',['Angle domain: correlate','1440 grid points with cycle 1']),
+ bx(3,284,56,'hex',['3139 samples fit after start ?','no: end of the table']),
+ bx(3,364,52,'',['Time domain: correlate','3139 samples with cycle 1']),
+ bx(3,440,52,'',['Print one table row','rpm, samples/cycle, 2 correlations']),
+ bx(3,520,52,'',['Two ASCII plots','first vs. last cycle, time + angle']),
+ bx(3,596,44,'',['Free the arrays, print "done."']),
+ bx(3,664,52,'',['loop() stays empty','nothing runs after setup()'])
+];
+const cx=l=>LX[l]+121, rx=l=>LX[l]+232, lx=l=>LX[l]+10, gut=l=>LX[l]-14;
+const down=(l,y1,y2,lab)=>({p:`${cx(l)},${y1} ${cx(l)},${y2}`,lab:lab?[cx(l)+8,y2-8,lab,0,'start']:null});
+const A=[
+ down(0,108,128),down(0,180,200),down(0,252,272),down(0,324,344),down(0,410,434),down(0,486,510),down(0,576,600),
+ {p:`${rx(0)},626 ${LX[0]+240},626 ${LX[0]+240},298 ${rx(0)},298`,lab:[LX[0]+250,462,'next n',-90,'middle']},
+ {p:`${lx(0)},298 ${LX[0]+4},298 ${LX[0]+4},698 ${lx(0)},698`,lab:[LX[0]+80,668,'after n = 24999',0,'middle']},
+ down(1,108,132),down(1,188,212),down(1,278,302,'yes'),down(1,368,392),down(1,448,472,'after the last edge'),
+ {p:`${rx(1)},420 ${LX[1]+240},420 ${LX[1]+240},82 ${rx(1)},82`,lab:[LX[1]+250,250,'next k',-90,'middle']},
+ down(2,108,132),down(2,188,212,'no'),down(2,264,288),down(2,340,364),down(2,420,444,'no'),down(2,496,520),down(2,572,596),
+ {p:`${rx(2)},622 ${LX[2]+240},622 ${LX[2]+240},82 ${rx(2)},82`,lab:[LX[2]+250,350,'next m',-90,'middle']},
+ {p:`${lx(2)},160 ${LX[2]+4},160 ${LX[2]+4},702 ${lx(2)},702`},
+ {p:`${lx(2)},392 ${LX[2]+4},392`,n:1},
+ down(3,108,132),down(3,184,208),down(3,260,284),down(3,340,364,'yes'),down(3,416,440),down(3,572,596),down(3,640,664),
+ {p:`${rx(3)},466 ${LX[3]+240},466 ${LX[3]+240},158 ${rx(3)},158`,lab:[LX[3]+250,312,'next cycle',-90,'middle']},
+ {p:`${lx(3)},312 ${LX[3]+4},312 ${LX[3]+4},546 ${lx(3)},546`},
+ /* stage to stage: end of a lane -> top of the next one */
+ {p:`${cx(0)},720 ${cx(0)},732 ${gut(1)-4},732 ${gut(1)-4},94 ${lx(1)},94`},
+ {p:`${cx(1)},524 ${cx(1)},540 ${gut(2)-4},540 ${gut(2)-4},94 ${lx(2)},94`},
+ {p:`${cx(2)},728 ${cx(2)},770 ${gut(3)-4},770 ${gut(3)-4},94 ${lx(3)},94`},
+ /* data read by later stages (red) */
+ {p:`${rx(0)},810 ${gut(1)+4},810 ${gut(1)+4},70 ${lx(1)},70`,r:1,lab:[gut(1)+4,620,'edge times, cam',-90,'middle']},
+ {p:`${rx(1)},762 ${gut(2)+4},762 ${gut(2)+4},314 ${lx(2)},314`,r:1,lab:[gut(2)+4,650,'edge angles + times',-90,'middle']},
+ {p:`${rx(0)},762 ${LX[1]+20},762 ${LX[1]+20},640 ${gut(2)+10},640 ${gut(2)+10},470 ${lx(2)},470`,r:1,lab:[LX[1]+121,634,'ion samples',0,'middle']},
+ {p:`${rx(0)},858 ${gut(2)+10},858 ${gut(2)+10},${700}`,r:1,lab:[LX[1]+121,852,'true angle (grading only)',0,'middle']},
+ {p:`${rx(2)},810 ${gut(3)+4},810 ${gut(3)+4},234 ${lx(3)},234`,r:1,lab:[gut(3)+4,690,'grid + cycle starts',-90,'middle']}
+];
+const box=b=>{
+ const sh=b.k==='hex'?`<polygon class="box" points="${b.x+12},${b.y} ${b.x+b.w-12},${b.y} ${b.x+b.w},${b.y+b.h/2} ${b.x+b.w-12},${b.y+b.h} ${b.x+12},${b.y+b.h} ${b.x},${b.y+b.h/2}"/>`
+  :`<rect class="box ${b.k}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>`;
+ const one=b.l.length===1,y0=b.y+(b.h-b.l.length*15)/2+11;
+ return sh+b.l.map((t,i)=>`<text class="${i||(one&&b.k==='data')?'s':'t'}" x="${b.x+b.w/2}" y="${y0+i*15}" text-anchor="middle">${esc(t)}</text>`).join('');
+};
+const arrow=a=>{
+ let s=`<polyline class="a${a.r?' r':''}" points="${a.p}"${a.n?'':` marker-end="url(#${a.r?'mr':'mk'})"`}/>`;
+ if(a.lab){const[x,y,t,rot,anc]=a.lab;s+=`<text class="lab${a.r?' r':''}" x="${x}" y="${y}" text-anchor="${anc||'start'}"${rot?` transform="rotate(${rot} ${x} ${y})"`:''}>${esc(t)}</text>`}
+ return s;
+};
+const defs=`<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--red)"/></marker></defs>`;
+const HD=['Simulation (given code)','a) Angle of every crank edge','b) Resample onto the 0.5° grid','c) Compare the cycles'];
+F.innerHTML=defs+LX.map((x,i)=>`<rect class="lane" x="${x}" y="8" width="254" height="884" rx="6"/><text class="hd" x="${x+12}" y="34">${esc(HD[i])}</text>`).join('')
+ +A.map(arrow).join('')+B.map(box).join('');
+
+/* ---------- the two interpolations ---------- */
+{
+ let g='';
+ /* panel 1: angle over time, x 70..460, edges at 0, 333, 667 us -> 354, 360, 366 deg */
+ const X1=t=>80+t*0.55, Y1=a=>330-(a-352)*19;
+ g+=`<text class="t" x="70" y="28">(b1) angle → time</text>`;
+ g+=`<line class="ax" x1="70" y1="340" x2="470" y2="340"/><line class="ax" x1="70" y1="340" x2="70" y2="50"/>`;
+ g+=`<text class="s" x="470" y="378" text-anchor="end">time, µs</text><text class="s" x="76" y="60">crank angle</text>`;
+ const E=[[0,354],[333,360],[667,366]];
+ E.forEach(([t,a],i)=>{g+=`<line class="grid" x1="${X1(t)}" y1="${Y1(a)}" x2="${X1(t)}" y2="340"/><line class="grid" x1="70" y1="${Y1(a)}" x2="${X1(t)}" y2="${Y1(a)}"/><text class="s" x="64" y="${Y1(a)+4}" text-anchor="end">${a}°</text><text class="s" x="${X1(t)}" y="356" text-anchor="middle">edge ${57+i-1}</text>`});
+ g+=`<polyline class="tr" points="${E.map(([t,a])=>X1(t)+','+Y1(a)).join(' ')}"/>`;
+ E.forEach(([t,a])=>g+=`<circle cx="${X1(t)}" cy="${Y1(a)}" r="4.5" style="fill:var(--ink)"/>`);
+ const th=362.5,tt=333+(th-360)/6*334;
+ g+=`<line class="tr r" style="stroke-width:1.6;stroke-dasharray:5 4" x1="70" y1="${Y1(th)}" x2="${X1(tt)}" y2="${Y1(th)}"/><line class="tr r" style="stroke-width:1.6;stroke-dasharray:5 4" x1="${X1(tt)}" y1="${Y1(th)}" x2="${X1(tt)}" y2="340"/>`;
+ g+=`<circle cx="${X1(tt)}" cy="${Y1(th)}" r="5" style="fill:var(--red)"/>`;
+ g+=`<text class="lab r" x="76" y="${Y1(th)-8}" style="stroke:var(--lane)">θm = 362.5°</text><text class="lab r" x="${X1(tt)+6}" y="332" style="stroke:var(--lane)">t(θm)</text>`;
+ g+=`<text class="s" x="${X1(500)}" y="${Y1(363)+40}">straight line = constant</text><text class="s" x="${X1(500)}" y="${Y1(363)+54}">speed over one tooth</text>`;
+ /* zoom frame */
+ const z0=tt-50,z1=tt+50;
+ g+=`<rect x="${X1(z0)}" y="300" width="${X1(z1)-X1(z0)}" height="40" style="fill:none;stroke:var(--mute);stroke-width:1.2"/>`;
+ g+=`<line class="grid" x1="${X1(z1)}" y1="300" x2="560" y2="70"/><line class="grid" x1="${X1(z1)}" y1="340" x2="560" y2="340"/>`;
+ /* panel 2: samples around t, x 560..960 */
+ const n0=Math.floor(tt/20);
+ const X2=t=>560+(t-z0)*4, val=t=>0.55+0.35*Math.sin((t-300)/90)+0.08*Math.sin((t-300)/23), Y2=v=>320-v*230;
+ g+=`<text class="t" x="560" y="28">(b2) time → value</text>`;
+ g+=`<line class="ax" x1="560" y1="340" x2="970" y2="340"/><line class="ax" x1="560" y1="340" x2="560" y2="50"/>`;
+ g+=`<text class="s" x="970" y="378" text-anchor="end">time, µs (samples every 20 µs)</text><text class="s" x="566" y="60">ion signal</text>`;
+ let pts=[];
+ for(let n=Math.ceil(z0/20);n*20<=z1;n++){const t=n*20,v=val(t);pts.push([X2(t),Y2(v)]);g+=`<line class="grid" x1="${X2(t)}" y1="${Y2(v)}" x2="${X2(t)}" y2="340"/><text class="s" x="${X2(t)}" y="356" text-anchor="middle">n = ${n}</text>`}
+ g+=`<polyline class="tr" style="stroke-width:1.4" points="${pts.map(p=>p.join(',')).join(' ')}"/>`;
+ pts.forEach(p=>g+=`<circle cx="${p[0]}" cy="${p[1]}" r="4.5" style="fill:var(--ink)"/>`);
+ const ta=n0*20,tb=ta+20,va=val(ta),vb=val(tb),v=va+(vb-va)*(tt-ta)/20;
+ g+=`<line class="tr r" style="stroke-width:1.6;stroke-dasharray:5 4" x1="${X2(tt)}" y1="340" x2="${X2(tt)}" y2="${Y2(v)}"/><line class="tr r" style="stroke-width:1.6;stroke-dasharray:5 4" x1="${X2(tt)}" y1="${Y2(v)}" x2="560" y2="${Y2(v)}"/>`;
+ g+=`<circle cx="${X2(tt)}" cy="${Y2(v)}" r="5" style="fill:var(--red)"/>`;
+ g+=`<text class="lab r" x="${X2(tt)+6}" y="332" style="stroke:var(--lane)">t(θm)</text><text class="lab r" x="566" y="${Y2(v)-8}" style="stroke:var(--lane)">x(θm) → grid point m</text>`;
+ AN.innerHTML=g;
+}
+
+/* ---------- heap arrays ---------- */
+const H=[['ion_samples_lsb','int16 × 25000',50,1],['signal_on_angle_grid','float × 18000',72,1],['true angle','double × 5000',40,0],['edge_time_s','double × 2000',16,0],['edge_angle_deg','double × 2000',16,0],['cam_level_at_edge','char × 2000',2,0]];
+const mx=72;
+document.getElementById('bars').innerHTML=H.map(h=>`<div class="bar"><span><code>${esc(h[0])}</code><br><span class="meta">${esc(h[1])}</span></span><div class="tk"><i class="${h[3]?'r':''}" style="width:${(h[2]/mx*100).toFixed(1)}%"></i></div><span class="v">${h[2]} KB</span></div>`).join('')
+ +`<div class="bar"><b>Total</b><div></div><span class="v">196 KB</span></div>`;
+
+/* ---------- table ---------- */
+const ROWS=[
+ ['Simulation (given)','The engine model, 1500 → 4500 rpm in 0.5 s','25000 samples, 1449 crank edges stamped to 2 µs, the cam level at every edge.'],
+ ['a) Edge angles','Edge times and cam levels','First gap before edge #57 at 37.23 ms, cam LOW → 360°. Every later edge +6° (+18° across the gap); edges before #57 get no angle.'],
+ ['b1) Angle → time','Edge angles and edge times','One time per grid point, linear between the two neighbouring edges; 17245 grid points from 360° on.'],
+ ['b2) Time → value','Ion samples','One signal value per grid point, linear between the two neighbouring samples.'],
+ ['b) Grading','True angle (every 5th sample)','Grid error max 0.054°, rms 0.023° at 2 µs; 0.522° and 0.224° with CAPTURE_TIMER_TICK_S = 20e-6.'],
+ ['c) Comparison','Grid values, cycle starts, ion samples','Angle domain: correlation 0.9986 for every cycle. Time domain: 1.000 for cycle 1, then between −0.19 and 0.05.'],
+ ['c) Plots','The same arrays','Time domain: the last cycle is compressed to 47 %. Angle domain: two congruent curves.']
+];
+document.getElementById('rows').innerHTML=ROWS.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>

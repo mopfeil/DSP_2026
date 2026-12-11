@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet 5 alias program flow</title>
+<meta name="claude:search" content="Flowchart of the aliasing exercise on an Arduino Uno and an ESP32: how the sketch records a block of knock-sensor samples with ground-truth flags, cuts out knock and valve bursts and averages their spectra. A switch shows the Uno version with a timer interrupt or the ESP32 version with a deadline loop. A block diagram shows the sampled signal, the flag bits and the analysed segments, followed by a trigger and result table. Lecture explainer for Exercise 5.2.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lecture explainer, exact and calm
+   IDEA a datasheet timing chart: swimlanes, signal traces, a reference table
+   PICTURE the three-lane flowchart of the alias sketch, switchable Uno / ESP32; then one block cut into segments
+   COLOUR white / black, signal red for interrupts, triggers and knock, concrete grey lanes
+   TYPE Archivo wide 800 for titles, Archivo for text
+   LAYOUT title, board switch, flowchart full width, block anatomy, timeline + reasons, table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#ececec);--mute:light-dark(#5a5a5a,#a8a8a8);--lane:light-dark(#f1f1ee,#181818);--hw:light-dark(#dcdcd7,#2a2a2a);--red:light-dark(#e4002b,#ff4d5e);--rule:light-dark(#0b0b0b,#ececec)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--red);padding-bottom:12px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;max-width:80ch}
+.meta{color:var(--mute);font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;margin-top:16px}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:6px;overflow:hidden}
+.seg button{font:600 16px Archivo,system-ui,sans-serif;min-height:44px;padding:8px 18px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button+button{border-left:2px solid var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible{outline:3px solid var(--red);outline-offset:-5px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border:1.5px solid var(--ink);border-radius:3px;flex:none}
+.sw.hw{background:var(--hw)}
+.sw.ev{border-color:var(--red);border-width:2.5px}
+.sw.ln{height:0;border:0;border-top:2.5px dashed var(--red);border-radius:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.flow{min-width:880px;width:100%;height:auto;display:block}
+.anat{min-width:760px;width:100%;height:auto;display:block}
+svg text{font-family:Archivo,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-weight:700;font-size:13px}
+svg .s{font-size:11.5px}
+svg .lab{font-size:11.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg .lab.r{fill:var(--red);font-weight:600}
+svg .lane{fill:var(--lane)}
+svg .hd{font-weight:800;font-size:14px;font-stretch:112%}
+svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+svg .box.hw{fill:var(--hw)}
+svg .box.ev{stroke:var(--red);stroke-width:2.5}
+svg .box.data{stroke-dasharray:5 3}
+svg .a{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .a.r{stroke:var(--red);stroke-width:2;stroke-dasharray:6 4}
+svg .tr{fill:none;stroke:var(--ink);stroke-width:2}
+svg .tr.r{stroke:var(--red)}
+svg .fine{fill:none;stroke:var(--mute);stroke-width:.7;opacity:.55}
+svg .grid{stroke:var(--mute);stroke-width:1;stroke-dasharray:2 4}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px;align-items:start}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 6.5em;gap:12px;align-items:center;font-size:14px}
+.bar .tk{height:22px;background:var(--lane);position:relative}
+.bar .tk i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .tk i.r{background:var(--red)}
+.bar b{font-weight:600}
+.bar .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+thead th{border-bottom:2.5px solid var(--rule);font-weight:700}
+td:first-child{font-weight:600}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:400}.bar{grid-template-columns:7em minmax(0,1fr) 5.5em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the Sheet 5 alias sketches run</h1>
+<p class="lead">Both sketches do the same two things in turn. First they record a block of knock-sensor samples, each one tagged with the chip's ground truth: KNK, HIGH during a knock burst, and TDC. Then they cut every knock burst and valve burst out of the block and add the spectra of these segments to a running sum. What differs is the sampling clock: on the Uno a timer interrupt takes each sample, on the ESP32 the main program waits for a deadline.</p>
+<div class="ctl">
+<div class="seg" role="group" aria-label="Board">
+<button id="b-uno" type="button" aria-pressed="true">Arduino Uno, 5 kHz</button>
+<button id="b-esp" type="button" aria-pressed="false">ESP32, 25 kHz</button>
+</div>
+<ul class="key">
+<li><span class="sw"></span>code that runs</li>
+<li><span class="sw hw"></span>hardware</li>
+<li><span class="sw ev"></span>interrupt event</li>
+<li><span class="sw ln"></span>trigger or flag between lanes</li>
+</ul>
+</div>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<figure>
+<div class="scroll"><svg id="flow" class="flow" viewBox="0 0 1100 860" role="img" aria-label="Flowchart in three lanes of the selected board: the main program, the sampling lane and the engine chip with its outputs. The sampling lane fills the buffer with samples that carry the KNK and TDC bits; the main program then cuts knock and valve segments out of the block and adds their spectra."></svg></div>
+<figcaption id="flowcap"></figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--lane)"><div class="wrap">
+<h2 id="anat-h">What the analysis cuts out of one block</h2>
+<p id="anat-p"></p>
+<figure>
+<div class="scroll"><svg id="anat" class="anat" viewBox="0 0 1000 330" role="img" aria-label="24 milliseconds of one block: the sampled knock signal, the TDC and KNK bits stored with every sample, and the knock and valve segments that the analysis passes to the spectrum."></svg></div>
+<figcaption>The signal is simplified: three combustions 10&nbsp;ms apart (3000&nbsp;rpm), each with a knock burst about 0.8&nbsp;ms after TDC and a valve burst at TDC&nbsp;+&nbsp;90°, without noise or combustion vibration. Grey: the continuous signal. Black: what the samples show. The real knock onset varies between 5° and 25° after TDC.</figcaption>
+</figure>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>One pass of loop()</h2>
+<p id="pass-p"></p>
+<div class="bars" id="bars"></div>
+<p class="meta" style="margin-top:12px" id="pass-m"></p>
+</div>
+<div>
+<h2>Why it is built this way</h2>
+<p><b>Ground truth in every sample.</b> KNK and TDC are stored in the free bits 14 and 15 of each sample. The analysis therefore knows exactly where every burst starts, without having to detect it in the aliased signal.</p>
+<p><b>Segments, not the whole block.</b> Only the bursts are analysed: 4τ = 3.2&nbsp;ms per knock burst, 5τ = 2&nbsp;ms per valve burst. Between the bursts there is only noise.</p>
+<p><b>Summed over many bursts.</b> One short segment gives a coarse, noisy spectrum. The sums run over all blocks, so the printed peaks become steadier with every block.</p>
+<p><b>Period a multiple of 20&nbsp;µs.</b> The chip updates its output every 20&nbsp;µs. With a multiple, every sample sees exactly one chip value, and the ADC takes every 10th (Uno) or 2nd (ESP32) value (Exercise 5.2&nbsp;d).</p>
+<p id="why-board"></p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What triggers what</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Trigger</th><th>What runs</th><th>Result</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</div></section>
+
+<script>
+{
+const F=document.getElementById('flow'),AN=document.getElementById('anat');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const $=id=>document.getElementById(id);
+
+/* ---------- board descriptions ---------- */
+const ANALYSIS=y=>({
+ s4:{x:50,y:y,w:290,h:52,k:'',l:['2  For every sample n of the block','analyse_recorded_block()']},
+ d2:{x:50,y:y+76,w:290,h:66,k:'hex',l:['KNK bit rises at n ?','yes: knock segment of 4τ = 3.2 ms','→ add |X(f)|² to the knock sum']},
+ d3:{x:50,y:y+166,w:290,h:66,k:'hex',l:['TDC bit, previous TDC known ?','yes: valve start = TDC + half distance','2 ms segment → add to the valve sum']},
+ s5:{x:50,y:y+256,w:290,h:64,k:'',l:['3  Report on Serial','burst counts of block and total','3 largest peaks of both spectra']}
+});
+const ANA_ARROWS=y=>[
+ {p:`195,${y+52} 195,${y+76}`},{p:`195,${y+142} 195,${y+166}`},{p:`195,${y+232} 195,${y+256}`},
+ {p:`340,${y+199} 368,${y+199} 368,${y+26} 340,${y+26}`,lab:[379,y+112,'next n',-90,'middle']},
+ {p:`195,${y+320} 195,${y+344} 44,${y+344} 44,190 50,190`,lab:[33,(190+y+344)/2,'next block: loop() is called again',-90,'middle']}
+];
+const BOARDS={
+ uno:{
+  name:'Arduino Uno',fs:5000,N:512,KS:16,VS:10,bits:10,
+  lanes:['Main program: setup() and loop()','Timer1 interrupt, every 200 µs','Chip, INT0 and outputs'],
+  boxes:Object.assign({
+   s0:{x:50,y:60,w:290,h:78,k:'',l:['setup(): runs once','pins 8 out, 3 in, 2 = INT0 rising','print fs, segment lengths, grid','print the predicted aliases']},
+   s1:{x:50,y:164,w:290,h:52,k:'',l:['1  Reset shared variables','n = 0, block_complete = false, flag = 0']},
+   s2:{x:50,y:240,w:290,h:52,k:'',l:['Start Timer1, Timer0 interrupt off','CTC, clock/8, OCR1A = 399']},
+   d1:{x:50,y:316,w:290,h:66,k:'hex',l:['block_complete ?','no: keep waiting (≈ 102 ms)','timeout after 3·10⁶ passes → restart']},
+   s3:{x:50,y:406,w:290,h:44,k:'',l:['Stop Timer1, Timer0 back on','millis() runs again']},
+   hw:{x:440,y:60,w:280,h:64,k:'hw',l:['Timer1 (hardware)','counts 0 … 399 at 2 MHz','compare match every 200 µs']},
+   ev:{x:440,y:150,w:280,h:40,k:'ev',l:['Compare match → TIMER1_COMPA ISR']},
+   i1:{x:440,y:214,w:280,h:44,k:'',l:['Toggle pin 8','one edge on D0_sample_clock_pin8']},
+   i2:{x:440,y:282,w:280,h:52,k:'',l:['analogRead(A0)','knock signal, 10-bit code, ≈ 112 µs']},
+   i3:{x:440,y:358,w:280,h:56,k:'hex',l:['KNK (pin 3) HIGH ?','yes: set bit 14']},
+   i4:{x:440,y:438,w:280,h:60,k:'hex',l:['TDC flag set ?','yes: set bit 15, clear the flag']},
+   i5:{x:440,y:522,w:280,h:44,k:'',l:['Store sample, n++','next slot of the buffer']},
+   i6:{x:440,y:590,w:280,h:60,k:'hex',l:['n = 512 ?','yes: timer interrupt off,','block_complete = true']},
+   i7:{x:440,y:674,w:280,h:40,k:'',l:['Return to the interrupted code']},
+   ch:{x:810,y:60,w:260,h:80,k:'hw',l:['engine-sim chip','KNOCK → A0 (analog)','KNK → pin 3, HIGH during knock','TDC → pin 2, 50 µs pulse']},
+   it:{x:810,y:190,w:260,h:64,k:'ev',l:['INT0 ISR: remember_tdc_pulse()','tdc_pulse_since_last_sample = 1','nothing else']},
+   la:{x:810,y:290,w:260,h:84,k:'hw',l:['Logic analyzer → wokwi.vcd','D0_sample_clock_pin8','D1_knk_knock_burst_pin3','D2_tdc_pulse_pin2']},
+   bf:{x:810,y:512,w:260,h:64,k:'data',l:['recorded_samples[512]','bits 0–9 code, 14 KNK, 15 TDC','1 KB of the 2 KB RAM']},
+   sp:{x:810,y:600,w:260,h:78,k:'data',l:['knock and valve power spectra','51 frequencies each, 0 … fs/2','summed over all blocks','(burst_spectrum.h)']}
+  },ANALYSIS(474)),
+  arrows:[
+   {p:'195,138 195,164'},{p:'195,216 195,240'},{p:'195,292 195,316'},{p:'195,382 195,406',lab:[203,398,'yes',0,'start']},{p:'195,450 195,474'},
+   ...ANA_ARROWS(474),
+   {p:'340,266 392,266 392,92 440,92',r:1,lab:[416,84,'starts',0,'middle']},
+   {p:'580,124 580,150',r:1,lab:[590,140,'interrupt, 512× per block',0,'start']},
+   {p:'580,190 580,214'},{p:'580,258 580,282'},{p:'580,334 580,358'},{p:'580,414 580,438'},{p:'580,498 580,522'},{p:'580,566 580,590'},{p:'580,650 580,674'},
+   {p:'440,620 404,620 404,349 340,349',r:1,lab:[396,485,'block_complete ends the wait',-90,'middle']},
+   {p:'940,140 940,190',r:1,lab:[950,170,'rising edge',0,'start']},
+   {p:'810,90 768,90 768,308 720,308',r:1,lab:[760,200,'KNOCK → A0',-90,'middle']},
+   {p:'810,112 780,112 780,386 720,386',r:1,lab:[788,250,'KNK',-90,'middle']},
+   {p:'810,222 792,222 792,468 720,468',r:1,lab:[800,345,'flag',-90,'middle']},
+   {p:'720,544 810,544',lab:[765,536,'writes',0,'middle']}
+  ],
+  cap:'Left lane, top to bottom: one pass of loop(). While the main program waits, the middle lane runs 512 times, once per compare match. The analysis (steps 2 and 3) reads the buffer and adds to the two spectra on the right. OCR1A = 399 is from the reference solution.'
+ },
+ esp:{
+  name:'ESP32',fs:25000,N:2500,KS:80,VS:50,bits:12,
+  lanes:['Main program: setup() and loop()','record_block(): deadline loop, 40 µs','Chip, TDC interrupt and outputs'],
+  boxes:Object.assign({
+   s0:{x:50,y:60,w:290,h:78,k:'',l:['setup(): runs once','12-bit ADC, GPIO 2 out, GPIO 27 in','GPIO 26 interrupt on rising edge','print fs and the predicted aliases']},
+   s1:{x:50,y:164,w:290,h:52,k:'',l:['1  Call record_block()','2500 samples = 100 ms (middle lane)']},
+   s2:{x:50,y:312,w:290,h:52,k:'',l:['Print the late-sample count','must be 0, else a longer period']},
+   m0:{x:440,y:60,w:280,h:52,k:'',l:['deadline = micros() + 40 µs','n = 0, TDC flag cleared']},
+   m1:{x:440,y:136,w:280,h:66,k:'hex',l:['micros() − deadline < 0 ?','yes: keep waiting (busy loop)','signed difference survives the wrap']},
+   m2:{x:440,y:226,w:280,h:60,k:'hex',l:['more than 20 µs late ?','yes: late_samples++']},
+   m3:{x:440,y:310,w:280,h:44,k:'',l:['deadline += 40 µs','never from micros(): no drift']},
+   m4:{x:440,y:378,w:280,h:44,k:'',l:['Toggle GPIO 2','one edge on D0_sample_clock_gpio2']},
+   m5:{x:440,y:446,w:280,h:52,k:'',l:['analogRead(GPIO 34)','knock signal, 12-bit code']},
+   m6:{x:440,y:522,w:280,h:52,k:'',l:['KNK (GPIO 27) → bit 14','TDC flag → bit 15, clear the flag']},
+   m7:{x:440,y:598,w:280,h:44,k:'',l:['Store sample, n++','recorded_samples[n]']},
+   m8:{x:440,y:666,w:280,h:60,k:'hex',l:['n < 2500 ?','yes: next sample','no: return the late count']},
+   ch:{x:810,y:60,w:260,h:80,k:'hw',l:['engine-sim chip','KNOCK → GPIO 34 (ADC1)','KNK → GPIO 27','TDC → GPIO 26, 50 µs pulse']},
+   it:{x:810,y:190,w:260,h:64,k:'ev',l:['TDC interrupt (IRAM_ATTR)','tdc_pulse_since_last_sample = 1','nothing else']},
+   la:{x:810,y:290,w:260,h:84,k:'hw',l:['Logic analyzer → wokwi.vcd','D0_sample_clock_gpio2','D1_knk_knock_burst_gpio27','D2_tdc_pulse_gpio26']},
+   bf:{x:810,y:588,w:260,h:64,k:'data',l:['recorded_samples[2500]','bits 0–11 code, 14 KNK, 15 TDC','5 KB of RAM']},
+   sp:{x:810,y:676,w:260,h:78,k:'data',l:['knock and valve power spectra','501 frequencies each, 0 … fs/2','summed over all blocks','(burst_spectrum.h)']}
+  },ANALYSIS(388)),
+  arrows:[
+   {p:'195,138 195,164'},{p:'195,364 195,388'},
+   ...ANA_ARROWS(388),
+   {p:'340,190 392,190 392,86 440,86',r:1,lab:[416,78,'calls',0,'middle']},
+   {p:'580,112 580,136'},{p:'580,202 580,226',lab:[590,218,'deadline reached',0,'start']},{p:'580,286 580,310'},{p:'580,354 580,378'},{p:'580,422 580,446'},{p:'580,498 580,522'},{p:'580,574 580,598'},{p:'580,642 580,666'},
+   {p:'440,696 428,696 428,169 440,169',lab:[421,430,'next sample',-90,'middle']},
+   {p:'580,726 580,750 404,750 404,338 340,338',r:1,lab:[396,560,'returns after 2500 samples',-90,'middle']},
+   {p:'940,140 940,190',r:1,lab:[950,170,'rising edge',0,'start']},
+   {p:'810,90 768,90 768,472 720,472',r:1,lab:[760,280,'KNOCK → GPIO 34',-90,'middle']},
+   {p:'810,112 780,112 780,538 720,538',r:1,lab:[788,330,'KNK',-90,'middle']},
+   {p:'810,222 792,222 792,560 720,560',r:1,lab:[800,400,'flag',-90,'middle']},
+   {p:'720,620 810,620',lab:[765,612,'writes',0,'middle']}
+  ],
+  cap:'Here there is no sampling interrupt: record_block() runs in the main program and busy-waits for each deadline. Only the TDC pulse uses an interrupt. Printing is not allowed during recording, because it would make samples miss their deadline. After the block the main program reports the late count and runs the same analysis as on the Uno.'
+ }
+};
+
+/* ---------- flowchart ---------- */
+const box=b=>{
+ const sh=b.k==='hex'?`<polygon class="box" points="${b.x+14},${b.y} ${b.x+b.w-14},${b.y} ${b.x+b.w},${b.y+b.h/2} ${b.x+b.w-14},${b.y+b.h} ${b.x+14},${b.y+b.h} ${b.x},${b.y+b.h/2}"/>`
+  :`<rect class="box ${b.k}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${b.k==='ev'?20:4}"/>`;
+ const y0=b.y+(b.h-b.l.length*15)/2+11;
+ return sh+b.l.map((t,i)=>`<text class="${i?'s':'t'}" x="${b.x+b.w/2}" y="${y0+i*15}" text-anchor="middle">${esc(t)}</text>`).join('');
+};
+const arrow=a=>{
+ let s=`<polyline class="a${a.r?' r':''}" points="${a.p}" marker-end="url(#${a.r?'mr':'mk'})"/>`;
+ if(a.lab){const[x,y,t,rot,anc]=a.lab;s+=`<text class="lab${a.r?' r':''}" x="${x}" y="${y}" text-anchor="${anc||'start'}"${rot?` transform="rotate(${rot} ${x} ${y})"`:''}>${esc(t)}</text>`}
+ return s;
+};
+const defs=`<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--red)"/></marker></defs>`;
+const drawFlow=B=>{
+ const lanes=[[22,B.lanes[0],335],[425,B.lanes[1],310],[795,B.lanes[2],290]];
+ F.innerHTML=defs+lanes.map(([x,t,w])=>`<rect class="lane" x="${x}" y="8" width="${w}" height="844" rx="6"/><text class="hd" x="${x+14}" y="34">${esc(t)}</text>`).join('')
+  +B.arrows.map(arrow).join('')+Object.values(B.boxes).map(box).join('');
+ $('flowcap').textContent=B.cap;
+};
+
+/* ---------- block anatomy (time 0..24 ms) ---------- */
+const X=t=>150+t*830/24;
+const TDC=[2,12,22],ON=0.8;
+const sig=t=>{let v=0;for(const d of TDC){const k=t-(d+ON);if(k>=0)v+=Math.exp(-k/0.8)*(Math.sin(2*Math.PI*6.5*k)+0.5*Math.sin(2*Math.PI*10.5*k+1));const q=t-(d+5);if(q>=0)v+=0.3*Math.exp(-q/0.4)*Math.sin(2*Math.PI*8*q)}return v};
+const drawAnat=B=>{
+ const T=1000/B.fs,n=Math.floor(24/T)+1,Y0=78,AMP=30;
+ let g='';
+ for(let t=0;t<=24;t+=2)g+=`<line class="grid" x1="${X(t)}" y1="20" x2="${X(t)}" y2="268"/><text class="s" x="${X(t)}" y="288" text-anchor="middle" style="fill:var(--mute)">${t} ms</text>`;
+ for(let t=0;t<=24;t+=4)g+=`<text class="s" x="${X(t)}" y="306" text-anchor="middle" style="fill:var(--mute)">n = ${Math.round(t/T)}</text>`;
+ [['knock signal (A0 / GPIO 34)',Y0+4],['TDC bit 15',160],['KNK bit 14',200],['segments analysed',244]].forEach(([l,y])=>g+=`<text class="s" x="140" y="${y}" text-anchor="end">${esc(l)}</text>`);
+ let fine='';for(let i=0;i<=2400;i++){const t=i/100;fine+=`${i?'L':'M'}${X(t).toFixed(1)},${(Y0-AMP*sig(t)).toFixed(1)}`}
+ g+=`<path class="fine" d="${fine}"/>`;
+ let sp='',dots='';
+ for(let i=0;i<n;i++){const t=i*T,y=Y0-AMP*sig(t);sp+=`${i?'L':'M'}${X(t).toFixed(1)},${y.toFixed(1)}`;if(B.fs<=5000)dots+=`<circle cx="${X(t).toFixed(1)}" cy="${y.toFixed(1)}" r="2.2" style="fill:var(--ink)"/>`}
+ g+=`<path class="tr" style="stroke-width:1.4" d="${sp}"/>`+dots;
+ /* bits as sampled */
+ const tdcIdx=TDC.map(d=>Math.ceil(d/T));
+ const knkHigh=i=>TDC.some(d=>{const k=i*T-(d+ON);return k>=0&&k<2.4});
+ let tp='',kp='',kl=0;
+ tp=`M${X(0)},168 L${X(24)},168`;
+ const tdcMarks=tdcIdx.map(i=>`<path class="tr" d="M${X(i*T)},168 L${X(i*T)},148"/>`).join('');
+ for(let i=0;i<n;i++){const h=knkHigh(i)?1:0;const x=X(i*T),y=208-h*20;kp+=i?` L${x.toFixed(1)},${(208-kl*20)} L${x.toFixed(1)},${y}`:`M${x},${y}`;kl=h}
+ kp+=` L${X(24)},${208-kl*20}`;
+ g+=`<path class="tr" d="${tp}"/>`+tdcMarks+`<path class="tr r" d="${kp}"/>`;
+ /* segments */
+ const seg=(s,len,cls,lab)=>{const x1=X(s*T),x2=Math.min(X((s+len)*T),X(24));return `<rect x="${x1}" y="234" width="${x2-x1}" height="14" style="${cls}"/>`+(lab?`<text class="lab${cls.includes('red')?' r':''}" x="${x1}" y="228">${esc(lab)}</text>`:'')};
+ TDC.forEach((d,j)=>{const on=Math.ceil((d+ON)/T);g+=seg(on,B.KS,'fill:var(--red)',j===0?`knock: ${B.KS} samples from the KNK edge`:'')});
+ const v=tdcIdx[1]+Math.floor((tdcIdx[1]-tdcIdx[0])/2);
+ g+=seg(v,B.VS,'fill:var(--ink)',`valve: TDC + half distance, ${B.VS} samples`);
+ const v0=Math.round((TDC[0]+5)/T);
+ g+=`<rect x="${X(v0*T)}" y="234" width="${X((v0+B.VS)*T)-X(v0*T)}" height="14" style="fill:none;stroke:var(--mute);stroke-dasharray:3 3"/><text class="lab" x="${X(v0*T)}" y="262" style="fill:var(--mute)">skipped: no earlier TDC in the block</text>`;
+ const note=B.fs<=5000?'the samples show ≈ 1.5 kHz, not 6.5 kHz':'fs/2 = 12.5 kHz: 6.5 and 10.5 kHz are kept';
+ g+=`<text class="lab r" x="${X(5.6)}" y="36">${esc(note)}</text>`;
+ AN.innerHTML=g;
+ $('anat-p').textContent=B.fs<=5000
+  ?'At 5 kHz one knock period of 6.5 kHz lasts only 0.77 sample periods. The dots therefore follow a much slower oscillation, the 1.5 kHz alias. Exactly these samples go into the spectrum, so the peak appears at 1.5 kHz.'
+  :'At 25 kHz there are almost 4 samples per 6.5 kHz period. The sampled line follows the knock oscillation, and the spectrum shows the true 6.5 and 10.5 kHz.';
+};
+
+/* ---------- timeline, notes, table ---------- */
+const PASS={
+ uno:{p:'Only about 102 ms of every pass are sampled. The engine keeps turning during the analysis, so consecutive blocks are not contiguous.',
+  bars:[['Record the block','102 ms',102,1],['Analyse and print','≈ 1.5 s',1500,0]],
+  m:'The analysis time is an estimate for float arithmetic without an FPU on the 16 MHz Uno: about 10 knock and 9 valve segments, each evaluated at 51 frequencies. Measure it in Wokwi. A TDC pulse arrives every 10 ms (3000 rpm), so about 10 per block.',
+  why:'<b>Uno: Timer0 off while recording.</b> The millis() interrupt could delay the sampling interrupt by a few µs (jitter). It is switched back on after the block.'},
+ esp:{p:'About 100 ms of every pass are sampled. Nothing is printed during the recording, so no sample is delayed.',
+  bars:[['Record the block','100 ms',100,1],['Analyse and print','≈ 0.1 s',100,0]],
+  m:'The analysis time is a rough estimate: about 10 knock segments of 80 samples and 9 valve segments of 50 samples, each at 501 frequencies, in float on the FPU. Measure it in Wokwi. The late count must stay 0; otherwise increase SAMPLING_PERIOD_US to the next multiple of 20.',
+  why:'<b>ESP32: deadline loop.</b> Each deadline is the previous one plus 40 µs. A late sample therefore does not shift the following ones, and the mean rate stays exact. What remains is the jitter of polling micros(), about 1 µs.'}
+};
+const ROWS={
+ uno:[
+  ['Reset / power-on','setup()','Pins and INT0 configured; fs, segment lengths and the predicted aliases printed (6.5 kHz → 1500 Hz at 5 kHz).'],
+  ['Start of loop()','Reset of n, block_complete, TDC flag; start_timer1_sampling_clock()','Timer1 runs, Timer0 interrupt off, loop() waits.'],
+  ['Compare match, every 200 µs','TIMER1_COMPA ISR','One sample with KNK in bit 14 and TDC in bit 15; one edge on D0.'],
+  ['Rising TDC edge on pin 2, every 10 ms','remember_tdc_pulse() (INT0)','The flag is set; the next sample gets bit 15.'],
+  ['512th sample stored','Rest of the same ISR','Timer interrupt off, block_complete = true.'],
+  ['block_complete becomes true','Wait loop exits, stop_timer1_sampling_clock()','Timer0 on again; the analysis starts.'],
+  ['KNK bit rises at sample n','add_burst_power_spectrum() for n … n+15','The knock spectrum sum grows. The first burst is also printed once as a text plot.'],
+  ['TDC bit with an earlier TDC in the block','Valve start = TDC + half distance, 10 samples','The valve spectrum sum grows.'],
+  ['End of the block','Report','"# block k: … knock, … valve bursts" and the three largest peaks of both spectra; the next block starts at once.']],
+ esp:[
+  ['Reset / power-on','setup()','12-bit ADC, pins and TDC interrupt configured; fs and the predicted aliases printed (all three tones unchanged at 25 kHz).'],
+  ['Start of loop()','record_block()','First deadline = micros() + 40 µs; the busy loop starts.'],
+  ['micros() reaches the deadline','Body of the deadline loop','One sample with KNK in bit 14 and TDC in bit 15; one edge on D0; deadline += 40 µs.'],
+  ['Sample more than 20 µs late','Same body','late_samples++ (reported after the block).'],
+  ['Rising TDC edge on GPIO 26, every 10 ms','remember_tdc_pulse() (interrupt)','The flag is set; the next sample gets bit 15.'],
+  ['2500th sample stored','record_block() returns','"# late samples in this block: …" printed; the analysis starts.'],
+  ['KNK bit rises at sample n','add_burst_power_spectrum() for 80 samples','The knock spectrum sum grows.'],
+  ['TDC bit with an earlier TDC in the block','Valve start = TDC + half distance, 50 samples','The valve spectrum sum grows.'],
+  ['End of the block','Report','Counts and the three largest peaks; the next block starts at once.']]
+};
+const render=k=>{
+ const B=BOARDS[k],P=PASS[k];
+ $('b-uno').setAttribute('aria-pressed',k==='uno');$('b-esp').setAttribute('aria-pressed',k==='esp');
+ drawFlow(B);drawAnat(B);
+ $('pass-p').textContent=P.p;$('pass-m').textContent=P.m;$('why-board').innerHTML=P.why;
+ const tot=P.bars.reduce((s,b)=>s+b[2],0);
+ $('bars').innerHTML=P.bars.map(b=>`<div class="bar"><b>${esc(b[0])}</b><div class="tk"><i class="${b[3]?'r':''}" style="width:${(b[2]/tot*100).toFixed(1)}%"></i></div><span class="v">${esc(b[1])}</span></div>`).join('')
+  +`<div class="bar"><b>Sampled share</b><div class="tk"><i class="r" style="width:${(P.bars[0][2]/tot*100).toFixed(1)}%"></i></div><span class="v">≈ ${Math.round(P.bars[0][2]/tot*100)} %</span></div>`;
+ $('rows').innerHTML=ROWS[k].map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+ try{localStorage.setItem('s5flow-board',k)}catch(e){}
+};
+$('b-uno').addEventListener('click',()=>render('uno'));
+$('b-esp').addEventListener('click',()=>render('esp'));
+let start='uno';try{if(localStorage.getItem('s5flow-board')==='esp')start='esp'}catch(e){}
+render(start);
+}
+</script>
+</body>
+</html>
