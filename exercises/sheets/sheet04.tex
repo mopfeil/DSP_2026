@@ -85,49 +85,145 @@ pairs (time, angle), between which the angle is interpolated.
 \end{exercise}
 
 \begin{solution}
-a) For $e\sim\mathcal{U}[-\Delta/2,\Delta/2)$:
-$\sigma_e^2=\frac1\Delta\int_{-\Delta/2}^{\Delta/2}e^2\dd e=\frac{\Delta^2}{12}$.
-A full-scale sine has amplitude $A=2^{N-1}\Delta$ and power
-$P_s=A^2/2=2^{2N}\Delta^2/8$. Hence
+a) \emph{Noise power.} The error $e$ is uniformly distributed on an interval
+of width $\Delta$: its density is $1/\Delta$ there, its mean is 0, and its
+variance is the mean of $e^2$:
 \[
-\mathrm{SNR}=\frac{P_s}{\sigma_e^2}=\frac{3}{2}\,2^{2N}
+\sigma_e^2=\frac1\Delta\int_{-\Delta/2}^{\Delta/2}e^2\dd e
+=\frac1\Delta\left[\frac{e^3}{3}\right]_{-\Delta/2}^{\Delta/2}
+=\frac{\Delta^2}{12},\qquad \sigma_e=\frac{\Delta}{\sqrt{12}}\approx0.29\,\Delta .
+\]
+\emph{Signal power.} A full-scale sine uses all $2^N$ steps: its
+peak-to-peak value is $2A=2^N\Delta$, so $A=2^{N-1}\Delta$, and its mean power
+is $P_s=A^2/2=2^{2N}\Delta^2/8$.
+
+\emph{Ratio.} The step size $\Delta$ cancels:
+\[
+\mathrm{SNR}=\frac{P_s}{\sigma_e^2}=\frac{2^{2N}\Delta^2/8}{\Delta^2/12}=\frac{3}{2}\,2^{2N}
 \;\Rightarrow\;
 10\log_{10}\mathrm{SNR}=10\log_{10}1.5+20N\log_{10}2=1.76+6.02N\ \text{dB}.
 \]
-The noise power does not depend on the signal, so an amplitude of $1/10$ of
-full scale lowers the SNR by $20\log_{10}10=\SI{20}{dB}$ (equivalent to losing
-$3.3$ bits). Every unused part of the input range costs resolution.
+The two numbers have a simple meaning: every additional bit halves $\Delta$,
+divides the noise power by 4 and therefore adds $10\log_{10}4=\SI{6.02}{dB}$;
+the constant \SI{1.76}{dB} $=10\log_{10}1.5$ comes from the shape of the sine
+(its power relative to the size of the full-scale range).
 
-b) Uno: $\Delta=5/1024\,\text{V}=\SI{4.88}{mV}$,
-$\sigma_e=\Delta/\sqrt{12}=\SI{1.41}{mV}$.
-ESP32: $\Delta=3.3/4096\,\text{V}=\SI{0.806}{mV}$, $\sigma_e=\SI{0.233}{mV}$.
+\emph{Smaller amplitude.} The noise power $\Delta^2/12$ is a property of the
+ADC, not of the signal (as long as the signal still moves over many steps).
+An amplitude of $1/10$ of full scale divides the signal power by 100, so the
+SNR drops by $20\log_{10}10=\SI{20}{dB}$ -- as much as losing
+$20/6.02=3.3$ bits. Every unused part of the input range costs resolution;
+this is why the analog gain in front of an ADC is chosen so that the largest
+expected signal just fills the range.
 
-c) Dynamic range: $20\log_{10}(\SI{2.5}{V}/\SI{10}{mV})=\SI{48}{dB}$.
-A sine of amplitude $a$ has $\mathrm{SNR}=(a^2/2)/(\Delta^2/12)=6a^2/\Delta^2$.
-$\mathrm{SNR}\ge 10^3$ requires $\Delta\le a\sqrt{6\cdot10^{-3}}=\SI{0.775}{mV}$,
-i.e.\ $2^N\ge \SI{5}{V}/\SI{0.775}{mV}=6455$, so $N=13$ bits (a 12-bit ADC
-gives $\Delta=\SI{1.22}{mV}$ and only \SI{26}{dB}). Equivalently:
-$48+30=\SI{78}{dB}$ of ``full-scale SNR'' $\Rightarrow N\ge(78-1.76)/6.02=12.7$.
+b) 1\,LSB is the full-scale range divided by the number of codes, and by a)
+the rms noise is $\Delta/\sqrt{12}$:
+\begin{itemize}
+  \item Uno: $\Delta=\SI{5}{V}/1024=\SI{4.88}{mV}$,
+    $\sigma_e=\Delta/\sqrt{12}=\SI{1.41}{mV}$.
+  \item ESP32: $\Delta=\SI{3.3}{V}/4096=\SI{0.806}{mV}$,
+    $\sigma_e=\SI{0.233}{mV}$.
+\end{itemize}
+The ESP32 step is about 6 times smaller: two more bits (factor 4) and a smaller
+range (factor $5/3.3=1.5$). These are values of \emph{ideal} converters; the
+real ESP32 ADC is noticeably nonlinear and noisier, so its effective
+resolution is lower than 12 bits.
 
-d) White quantisation noise is spread evenly over $[0,f_s/2]$; a filter of
-bandwidth $B$ keeps the fraction $2B/f_s=1/25$. The SNR improves by
-$10\log_{10}(f_s/2B)=\SI{14}{dB}$, i.e.\ $14/6.02\approx2.3$ bits: with the
-band-pass a 12-bit ADC reaches $26+14=\SI{40}{dB}$ and even 11 bits
-($\approx\SI{34}{dB}$) would suffice. (Oversampling and filtering trade
-sampling rate for resolution: \SI{3}{dB}, i.e.\ half a bit, per doubling of
-$f_s$.)
+c) \emph{Dynamic range} is the ratio of the largest to the smallest amplitude
+that has to be measured. The heaviest knock swings \SI{2.5}{V} around the
+offset, the weakest one \SI{10}{mV}:
+$20\log_{10}(\SI{2.5}{V}/\SI{10}{mV})=20\log_{10}250=\SI{48}{dB}$.
 
-e) For $x=A\sin\omega t$: $e_n\approx A\omega\cos(\omega nT_s)\,\delta_n$ with
-independent $\delta_n$, so $\overline{e^2}=A^2\omega^2\sigma_j^2/2$ and
-$\mathrm{SNR}_j=(A^2/2)/\overline{e^2}=1/(\omega\sigma_j)^2$, i.e.\
-$\mathrm{SNR}_j=-20\log_{10}(2\pi f\sigma_j)$.
-(i) 12 bit: $\mathrm{SNR}_q=\SI{74.0}{dB}$; $2\pi f\sigma_j\le10^{-74/20}=2.0\cdot10^{-4}$
-gives $\sigma_j\le\SI{4.9}{ns}$ at \SI{6.5}{kHz} -- only hardware-triggered
-conversions achieve this.
-(ii) Uniform over \SI{4}{\micro s}: $\sigma_j=\SI{4}{\micro s}/\sqrt{12}=\SI{1.15}{\micro s}$,
-$\mathrm{SNR}_j=-20\log_{10}(2\pi\cdot6500\cdot1.15\cdot10^{-6})=\SI{26.5}{dB}$,
-$\mathrm{ENOB}=4.1$ bits. A software-polled sampling loop turns a 10-bit ADC
-into a 4-bit ADC for knock signals!
+\emph{Required step size.} A sine of amplitude $a$ has the power $a^2/2$, the
+quantisation noise $\Delta^2/12$, so $\mathrm{SNR}=6a^2/\Delta^2$. For
+$a=\SI{10}{mV}$ and $\mathrm{SNR}\ge10^{30/10}=10^3$:
+$\Delta\le a\sqrt{6\cdot10^{-3}}=\SI{0.775}{mV}$.
+
+\emph{Number of bits.} The range \SI{5}{V} has to be divided into steps of at
+most \SI{0.775}{mV}: $2^N\ge\SI{5}{V}/\SI{0.775}{mV}=6455$. $2^{12}=4096$ is
+too small, $2^{13}=8192$ is enough, so $N=13$ bits. Check for 12 bits:
+$\Delta=\SI{1.22}{mV}$, $\mathrm{SNR}=6\cdot(10/1.22)^2=403$, i.e.\ only
+\SI{26}{dB}.
+
+\emph{Shortcut with the rule of a).} The weakest signal lies \SI{48}{dB}
+below full scale and still needs \SI{30}{dB} SNR, so a full-scale sine would
+need $48+30=\SI{78}{dB}$: $N\ge(78-1.76)/6.02=12.7$, i.e.\ 13 bits. Rule of
+thumb: required bits $\approx$ (dynamic range + required SNR) / \SI{6}{dB}.
+
+d) White noise has the same power density at all frequencies. The total
+quantisation noise power $\Delta^2/12$ is therefore spread evenly over
+$0\dots f_s/2=\SI{25}{kHz}$. A band-pass of width $B=\SI{1}{kHz}$ keeps only
+the fraction $B/(f_s/2)=2B/f_s=1/25$ of this noise, while the knock signal
+inside the band passes unchanged. The SNR improves by
+$10\log_{10}(f_s/2B)=10\log_{10}25=\SI{14}{dB}$, worth $14/6.02\approx2.3$ bits.
+
+Applied to c): a 12-bit ADC reaches $26+14=\SI{40}{dB}$ after the band-pass;
+11 bits (step twice as large, \SI{6}{dB} less) still give about \SI{34}{dB}
+and would suffice, 10 bits (\SI{28}{dB}) would not. In general, oversampling
+plus filtering trades sampling rate for resolution: every doubling of $f_s$
+halves the noise density and gains \SI{3}{dB}, i.e.\ half a bit.
+
+e) \emph{Idea: the timing error is a small phase error.} Take
+$x(t)=A\sin(\omega t)$. Instead of at $nT_s$ the ADC samples at
+$t_n=nT_s+\delta_n$:
+\[
+x(t_n)=A\sin(\underbrace{\omega nT_s}_{\alpha_n}+\underbrace{\omega\delta_n}_{\varphi_n}).
+\]
+The jitter therefore shifts the phase of the sine by $\varphi_n=\omega\delta_n$.
+This phase error is tiny: at \SI{6.5}{kHz} and $\delta=\SI{1}{\micro s}$,
+$\varphi=2\pi\cdot6500\cdot10^{-6}=\SI{0.041}{rad}$ ($2.3^\circ$).
+
+\emph{Small-angle approximation.} With the addition theorem,
+\[
+\sin(\alpha_n+\varphi_n)=\sin\alpha_n\cos\varphi_n+\cos\alpha_n\sin\varphi_n .
+\]
+For a small angle $\varphi$ we use $\sin\varphi\approx\varphi$ and
+$\cos\varphi\approx1$ (for $\varphi=0.041$ the errors of these approximations
+are below $10^{-3}$ relative to the result). Then
+\[
+x(t_n)\approx A\sin\alpha_n+A\varphi_n\cos\alpha_n
+\quad\Rightarrow\quad
+e_n=x(t_n)-x(nT_s)\approx A\,\omega\,\delta_n\cos(\omega nT_s).
+\]
+The timing error has become an \emph{amplitude} error: the ideal sample plus
+a noise term. Its size is the slope of the signal, $\dot x=A\omega\cos\omega t$,
+times the timing error -- the same result as the first-order Taylor expansion
+$e_n\approx\dot x(nT_s)\,\delta_n$ of the Background. The error is largest at
+the zero crossings of the sine (steepest slope) and vanishes at its peaks.
+
+\emph{Noise power.} The $\delta_n$ have mean 0 and variance $\sigma_j^2$ and are
+independent of the signal; the mean of $\cos^2$ is $1/2$:
+\[
+\overline{e^2}=A^2\omega^2\,\overline{\delta^2}\;\overline{\cos^2}
+=\frac{A^2\omega^2\sigma_j^2}{2},\qquad
+\mathrm{SNR}_j=\frac{A^2/2}{A^2\omega^2\sigma_j^2/2}=\frac{1}{(\omega\sigma_j)^2},
+\]
+i.e.\ $\mathrm{SNR}_j=-20\log_{10}(2\pi f\sigma_j)$. Unlike the quantisation
+SNR it does not depend on the amplitude $A$ (signal and error both scale with
+$A$), but it falls by \SI{20}{dB} per decade of frequency. The approximation
+holds as long as $\omega\sigma_j\ll1$; Exercise~4.3\,c) shows where it starts
+to fail.
+
+(i) 12 bits: $\mathrm{SNR}_q=6.02\cdot12+1.76=\SI{74.0}{dB}$. Jitter does not
+degrade the ADC if $\mathrm{SNR}_j\ge\mathrm{SNR}_q$:
+$2\pi f\sigma_j\le10^{-74/20}=2.0\cdot10^{-4}$, so
+$\sigma_j\le2.0\cdot10^{-4}/(2\pi\cdot\SI{6500}{Hz})=\SI{4.9}{ns}$.
+Check in LSB: a full-scale sine has $A=2048$\,LSB; the jitter noise is
+$A\omega\sigma_j/\sqrt2=2048\cdot2.0\cdot10^{-4}/\sqrt2=0.29$\,LSB rms --
+exactly the quantisation noise of a). (Strictly, at equality the total noise
+power doubles, \SI{3}{dB}; ``not degrade'' in practice means a few times
+less jitter.) Only conversions started by hardware achieve a few ns.
+
+(ii) A timing error uniformly distributed over \SI{4}{\micro s} has
+$\sigma_j=\SI{4}{\micro s}/\sqrt{12}=\SI{1.15}{\micro s}$ (same formula as in
+a)). The phase error $\omega\sigma_j=2\pi\cdot6500\cdot1.15\cdot10^{-6}=0.047$
+is still small, so the approximation holds:
+$\mathrm{SNR}_j=-20\log_{10}0.047=\SI{26.5}{dB}$ and
+$\mathrm{ENOB}=(26.5-1.76)/6.02=4.1$ bits. In LSB of the 10-bit Uno ADC
+($A=512$): $512\cdot0.047/\sqrt2=17$\,LSB rms instead of 0.29\,LSB -- a factor
+of $59\approx2^{5.9}$, so about six of the ten bits are lost. A
+software-polled sampling loop turns a 10-bit ADC into a 4-bit ADC for knock
+signals!
 \end{solution}
 
 %-------------------------------------------------------------------------
@@ -166,27 +262,65 @@ instruction by instruction, but treat the measured durations as indicative.
 \end{exercise}
 
 \begin{solution}
-a) Timer clock $f_\mathrm{T}=\SI{16}{MHz}/8=\SI{2}{MHz}$; the period is
-$(\texttt{OCR1A}+1)/f_\mathrm{T}$, so $\texttt{OCR1A}=2\cdot10^6/5000-1=399$.
-The 16-bit register allows at most $65536/f_\mathrm{T}=\SI{32.8}{ms}$, i.e.\
-$f_{s,\min}=\SI{30.5}{Hz}$ (prescaler 64/256/1024 for slower rates).
+a) The timer counts the CPU clock divided by the prescaler:
+$f_\mathrm{T}=\SI{16}{MHz}/8=\SI{2}{MHz}$, one tick lasts \SI{0.5}{\micro s}.
+In CTC mode the counter runs from 0 up to \texttt{OCR1A} and then restarts, so
+one period contains $\texttt{OCR1A}+1$ ticks (the classic off-by-one):
+\[
+T_s=\frac{\texttt{OCR1A}+1}{f_\mathrm{T}}
+\;\Rightarrow\;
+\texttt{OCR1A}=\frac{f_\mathrm{T}}{f_s}-1=\frac{2\cdot10^6}{5000}-1=399 .
+\]
+The sketch writes this as \texttt{F\_CPU / 8 / SAMPLING\_RATE\_HZ - 1}, so it
+follows a change of the rate. The 16-bit register allows at most
+$\texttt{OCR1A}=65535$, i.e.\ $65536$ ticks $=\SI{32.8}{ms}$ per period, so
+$f_{s,\min}=\SI{30.5}{Hz}$ with prescaler 8; slower rates need the prescaler
+64, 256 or 1024.
+
+The excerpt shows the complete ISR and the timer set-up. The ISR sets pin~9
+first and clears it last, so the pulse width on D1 equals the ISR duration;
+pin~8 toggles once per sample (D0). The TDC flag is stored in the unused bit~15
+of the 10-bit code, which saves a second array of 800 bytes. When the buffer
+is full, the ISR switches its own interrupt off and sets
+\texttt{block\_complete} for \texttt{loop()}. The timer registers are written
+with interrupts disabled, and a stale compare flag is cleared before the
+interrupt is enabled, so that no interrupt fires before the timer is
+completely configured.
 \inputcode[firstline=56,lastline=101]{solutions/wokwi/sheet04_adc/sketch.ino}
 
-b) D0 changes level every \SI{200}{\micro s} (square wave with period
-\SI{400}{\micro s}). The D1 pulses last about \SI{110}{\micro s}: the
-conversion itself takes 13 ADC clock cycles at $\SI{16}{MHz}/128=\SI{125}{kHz}$,
-i.e.\ \SI{104}{\micro s}, plus the overhead of \texttt{analogRead()} and the ISR
-entry/exit. Theoretical maximum: $1/\SI{112}{\micro s}\approx\SI{8.9}{kHz}$ --
-then the CPU does nothing but sampling. In practice other interrupts (Timer0
-for \texttt{millis()}, INT0, UART) must fit in between and the main program
-needs CPU time, so about \SIrange{5}{7}{kHz} is a sensible limit with
-\texttt{analogRead()}. Single edges on D0 may be delayed by a few
-\si{\micro s} when the Timer0 ISR is running at the compare match: this is
-jitter (it can be removed by disabling Timer0, see Sheet~5).
+b) Reading the VCD file: (i) pin~8 toggles at every sample, so the time
+between two successive edges of D0 is the sampling period, \SI{200}{\micro s};
+the square wave itself has twice that period, \SI{400}{\micro s}. (ii) The
+HIGH pulses on D1 last about \SI{110}{\micro s}: the conversion itself takes
+13 ADC clock cycles at $\SI{16}{MHz}/128=\SI{125}{kHz}$, i.e.\
+\SI{104}{\micro s}, plus the overhead of \texttt{analogRead()} and the ISR
+entry/exit. During these \SI{110}{\micro s} the CPU waits for the ADC.
 
-c) Samples per degree: $f_s/(6\,n)=5000/18000=0.278$, so
-$i_0=\lceil140\cdot0.278\rceil=39$, $i_1=\lfloor175\cdot0.278\rfloor=48$
-(10 samples per TDC, about 70 per block). Expected standard deviation:
+Theoretical maximum: one ISR has to finish before the next one starts, so
+$f_s\le1/\SI{112}{\micro s}\approx\SI{8.9}{kHz}$ -- then the CPU does nothing
+but sampling. In practice other interrupts (Timer0 for \texttt{millis()},
+INT0, UART) must fit in between and the main program needs CPU time, so about
+\SIrange{5}{7}{kHz} is a sensible limit with \texttt{analogRead()}. Single
+edges on D0 may be delayed by a few \si{\micro s} when the Timer0 ISR is
+running at the compare match: this is jitter (it can be removed by disabling
+Timer0, see Sheet~5).
+
+c) \emph{Samples per degree.} At $n=\SI{3000}{rpm}$ the crank turns
+$360^\circ\cdot3000/\SI{60}{s}=\SI{18000}{\degree/s}$, i.e.\ $6n$ degrees per
+second. One sample period ($\SI{0.2}{ms}$) therefore covers $3.6^\circ$, or
+$f_s/(6n)=5000/18000=0.278$ samples per degree.
+
+\emph{Index range.} Multiplying the window limits by this factor gives
+$140\cdot0.278=38.9$ and $175\cdot0.278=48.6$. Rounding \emph{inwards},
+$i_0=\lceil38.9\rceil=39$ and $i_1=\lfloor48.6\rfloor=48$, guarantees that
+every used sample lies inside the window: 10 samples per TDC, about 70 per
+block.
+
+\emph{Expected standard deviation.} The chip passes $0.6\times$ the sensor
+noise to the ADC; dividing by $\Delta=\SI{4.88}{mV}$ gives the noise in LSB.
+The quantisation noise ($1/12$\,LSB$^2$) is independent of it, so the two
+variances add:
+$\sigma=\sqrt{(0.6\,\sigma_\mathrm{noise}/\Delta)^2+1/12}$.
 \begin{center}\small
 \begin{tabular}{@{}lccc@{}}\toprule
 noise slider & sensor noise at ADC & expected std & simulation (3990 samples)\\\midrule
@@ -195,25 +329,27 @@ noise slider & sensor noise at ADC & expected std & simulation (3990 samples)\\\
 \SI{0}{mV}  & 0 & 0 & \SI{0.46}{LSB}\\\bottomrule
 \end{tabular}
 \end{center}
-(``expected'' $=\sqrt{(0.6\sigma_\mathrm{noise}/\Delta)^2+1/12}$; the
-simulation column was obtained with the same engine model sampled exactly like
-the sketch. A single block contains only $\approx70$ samples, so the printed
-value scatters by about $\pm9\,\%$.) The quantisation noise
-($0.29$\,LSB) is negligible against the sensor noise
-($\sqrt{6.14^2+0.29^2}=6.15$, i.e.\ \SI{0.01}{dB} worse): the
-measurement is limited by the \emph{sensor}, not by the ADC; a 12-bit ADC
-would not help. Only for the noise-free signal does quantisation dominate:
-the offset \SI{2.5}{V} lies exactly on the transition between codes 511 and
-512, so tiny residues of the decaying bursts make the LSB flicker
-(std $\approx0.5$\,LSB in the simulation; in Wokwi the result depends on how
-the simulator rounds and may be exactly 0).
+The simulation column was obtained with the same engine model sampled exactly
+like the sketch. A single block contains only $\approx70$ window samples, so
+the printed value scatters by about $\pm9\,\%$ from block to block.
+
+\emph{Would 12 bits help?} The quantisation noise ($0.29$\,LSB) is negligible
+against the sensor noise: $\sqrt{6.14^2+0.29^2}=6.15$ instead of 6.14, i.e.\
+\SI{0.01}{dB} worse. The measurement is limited by the \emph{sensor}, not by
+the ADC; a 12-bit ADC would not help. Only for the noise-free signal does
+quantisation dominate: the offset \SI{2.5}{V} lies exactly on the transition
+between codes 511 and 512, so tiny residues of the decaying bursts make the
+LSB flicker (std $\approx0.5$\,LSB in the simulation; in Wokwi the result
+depends on how the simulator rounds and may be exactly 0).
 
 d) The code is constant, e.g.\ \SI{3.30}{V} gives
-$\lfloor 3.30\cdot1024/5\rfloor=675$ every time. The error is a fixed, signal
-dependent offset (up to 1 LSB), not a random variable: the noise model of
-4.1 requires a signal that changes over many LSB between samples (or added
-noise/dither). For slowly varying signals the quantisation error is
-correlated and appears as distortion, not as white noise.
+$\lfloor 3.30\cdot1024/5\rfloor=675$ every time. The quantisation error is then
+a fixed, signal-dependent offset (up to 1 LSB), not a random variable: reading
+the value again gives the same error, so averaging does not reduce it. The
+noise model of 4.1 requires a signal that changes over many LSB between
+samples, or added noise (\emph{dither}) that makes the error random. For
+slowly varying signals the quantisation error is correlated and appears as
+distortion, not as white noise -- the SNR formula of 4.1 does not apply to them.
 \end{solution}
 
 %-------------------------------------------------------------------------
@@ -240,8 +376,19 @@ $[-1,1)$.
 \end{exercise}
 
 \begin{solution}
+\emph{Part a: quantiser and SNR measurement.} \texttt{quantise\_ideal\_adc()}
+divides the input by the step size, rounds to the nearest integer code with
+\texttt{floor(x + 0.5)} (a cast would truncate towards zero and give a
+biased error for negative inputs), clips the code to the $2^N$ available
+codes and multiplies back, so the result has the units of the input.
+\texttt{measure\_snr\_db()} adds up the signal energy $\sum x^2$ and the error
+energy $\sum(x_q-x)^2$ in \texttt{double} and returns their ratio in dB;
+the factor $1/n$ of the two means cancels.
 \inputcode[firstline=64,lastline=98]{solutions/wokwi/sheet04_quant/sketch.ino}
-Jittered sample:
+\emph{Part c: jittered sample.} The reference is the sine at the ideal
+instant $nT_s$; the ADC gets the same sine at the instant
+$nT_s+\sigma_j\cdot\mathcal{N}(0,1)$. The program evaluates the exact sine, so
+it does \emph{not} use the approximation of 4.1\,e) and can check it:
 \inputcode[firstline=132,lastline=133]{solutions/wokwi/sheet04_quant/sketch.ino}
 
 a/b) Program output (SNR in dB, $10^4$ samples):
@@ -259,13 +406,17 @@ $N$ & full scale & $6.02N+1.76$ & \SI{-20}{dBFS} & expected\\\midrule
 \end{tabular}
 \end{center}
 From 8 bits on, the formula holds within \SI{0.2}{dB}. For $N\le5$ the
-measured SNR is up to \SI{1.1}{dB} lower: with few levels the error is no
-longer uniform and independent of the signal (it is a deterministic,
-signal-dependent staircase error with harmonics), and the amplitude
-$1-\Delta/2$ needed to avoid clipping reduces the signal power. The
-\SI{-20}{dBFS} column is \SI{20}{dB} lower (within $\pm\SI{0.4}{dB}$) for $N\ge7$; for small $N$ the
-reduced sine spans only a few codes and the deviations are larger
-($\pm\SI{1.3}{dB}$).
+measured SNR is up to \SI{1.1}{dB} lower, for two reasons. First, with only
+16 or 32 levels the error is no longer uniform and independent of the
+signal: it is a deterministic, signal-dependent staircase error with
+harmonics. Second, the amplitude must be $1-\Delta/2$ to avoid clipping, and
+for large $\Delta$ this noticeably reduces the signal power.
+
+The \SI{-20}{dBFS} column is \SI{20}{dB} lower (within $\pm\SI{0.4}{dB}$) for
+$N\ge7$, as predicted in 4.1\,a). For small $N$ the reduced sine spans only a
+few codes (with $N=4$, $\Delta=0.125$, the amplitude 0.1 reaches only the
+three codes $-\Delta$, 0, $+\Delta$) and the model of
+a uniform error breaks down even more ($\pm\SI{1.3}{dB}$).
 
 c) Measured vs.\ theory (dB):
 \begin{center}\small
@@ -281,20 +432,43 @@ $f$ [Hz] & \multicolumn{2}{c|}{$\sigma_j=\SI{0.1}{\micro s}$} &
 \end{tabular}
 \end{center}
 The SNR drops by \SI{20}{dB} per decade of frequency and per decade of
-jitter. The measured values scatter by about $\pm\SI{0.1}{dB}$ because
-only $10^4$ random jitter values enter each estimate. Only at \SI{20}{kHz}
-with \SI{4}{\micro s} ($2\pi f\sigma_j=0.5$) does the first-order
-approximation $e\approx\dot x\,\delta$ become inaccurate.
+jitter, exactly as $-20\log_{10}(2\pi f\sigma_j)$ predicts. The measured
+values scatter by about $\pm\SI{0.1}{dB}$ because only $10^4$ random jitter
+values enter each estimate.
 
-d) 12 bit + jitter at \SI{6.5}{kHz}: $\sigma_j=\SI{0.1}{\micro s}$:
-\SI{47.7}{dB} (ENOB 7.6); \SI{1}{\micro s}: \SI{27.8}{dB} (ENOB 4.3);
-\SI{4}{\micro s}: \SI{15.8}{dB} (ENOB 2.3). At \SI{100}{Hz} and
-\SI{0.1}{\micro s} the full 12 bits remain (ENOB 11.98). Equality of the two
-noise sources: $2\pi f\sigma_j=10^{-74/20}\Rightarrow f=\SI{31.8}{Hz}$ for
-$\sigma_j=\SI{1}{\micro s}$. Conclusion: for kHz signals the sampling clock,
-not the number of bits, decides the effective resolution; ECUs therefore
-start knock conversions by hardware timers or sample continuously with a
-fixed ADC clock.
+Only at \SI{20}{kHz} with \SI{4}{\micro s} does the small-angle approximation
+of 4.1\,e) become inaccurate: there the phase error has the standard
+deviation $\omega\sigma_j=0.5$\,rad (\SI{29}{\degree}), and
+$\sin\varphi\approx\varphi$, $\cos\varphi\approx1$ no longer hold. Without the
+approximation, the mean squared difference of two sine values whose phases
+differ by $\varphi$ is $A^2(1-\cos\varphi)$; for Gaussian $\varphi$ the mean of
+$\cos\varphi$ is $\e^{-(\omega\sigma_j)^2/2}$, so
+$\mathrm{SNR}_j=1/\bigl(2(1-\e^{-(\omega\sigma_j)^2/2})\bigr)=\SI{6.3}{dB}$
+instead of \SI{6.0}{dB}. The measured \SI{6.16}{dB} lies between the two: for
+large phase errors the true error grows more slowly than the linear model
+assumes. For all smaller $\omega\sigma_j$ the two formulas agree within
+\SI{0.1}{dB}.
+
+d) Quantisation noise and jitter noise are independent, so their powers add:
+$\mathrm{SNR}=-10\log_{10}\bigl(10^{-\mathrm{SNR}_q/10}+10^{-\mathrm{SNR}_j/10}\bigr)$,
+and the larger noise dominates. 12 bits + jitter at \SI{6.5}{kHz}:
+\begin{itemize}
+  \item $\sigma_j=\SI{0.1}{\micro s}$: \SI{47.7}{dB}, ENOB
+    $(47.7-1.76)/6.02=7.6$;
+  \item \SI{1}{\micro s}: \SI{27.8}{dB}, ENOB 4.3;
+  \item \SI{4}{\micro s}: \SI{15.8}{dB}, ENOB 2.3.
+\end{itemize}
+In all three cases the jitter noise is far larger than the quantisation noise
+($\mathrm{SNR}_q=\SI{74}{dB}$), so the result equals the jitter SNR of c). Only
+at \SI{100}{Hz} and \SI{0.1}{\micro s} do the full 12 bits remain (ENOB 11.98).
+
+Equality of the two noise sources: $\mathrm{SNR}_j=\mathrm{SNR}_q$ means
+$2\pi f\sigma_j=10^{-74/20}=2.0\cdot10^{-4}$, i.e.\
+$f=2.0\cdot10^{-4}/(2\pi\cdot\SI{1}{\micro s})=\SI{31.8}{Hz}$. Above
+\SI{32}{Hz} a sampling clock with \SI{1}{\micro s} jitter already spoils a
+12-bit ADC. Conclusion: for kHz signals the sampling clock, not the number of
+bits, decides the effective resolution; ECUs therefore start knock
+conversions by hardware timers or sample continuously with a fixed ADC clock.
 \end{solution}
 
 %-------------------------------------------------------------------------
@@ -336,18 +510,49 @@ latched at every edge.
 \end{exercise}
 
 \begin{solution}
-a/b) Key part of the solution:
+a/b) \emph{How the solution works.}
+\begin{itemize}
+  \item \emph{Gap detection (a).} On the 60-2 wheel two teeth are missing, so
+    the interval that ends at the first edge after the gap spans three tooth
+    pitches: at constant speed it is 3 times the previous interval, during the
+    ramp slightly less (the speed changes by far less than 1\,\% per tooth).
+    All other intervals have a ratio of about 1 (and $1/3$ for the interval
+    after the gap). The threshold ``$>2\times$ the previous interval'' lies
+    safely between 1 and 3.
+  \item \emph{0 or \SI{360}{\degree} (a).} The crank wheel turns twice per
+    \SI{720}{\degree} cycle, so the gap appears at \SI{0}{\degree} and at
+    \SI{360}{\degree}; only the cam level (HIGH during the first
+    \SI{180}{\degree} of the cycle) tells which one it is. Edges before the
+    first gap get no angle: the ECU is not yet synchronised.
+  \item \emph{Counting on (a).} Every further edge adds \SI{6}{\degree} (one
+    tooth), an edge after a gap \SI{18}{\degree} (three pitches). The angle is
+    not wrapped at \SI{720}{\degree}, so that the interpolation in b) never
+    has to bridge a jump from \SI{714}{\degree} to \SI{0}{\degree}. Every gap
+    must land on a multiple of \SI{360}{\degree}; the program checks this.
+  \item \emph{Resampling (b).} For every grid angle two linear interpolations
+    are made: (b1) angle $\to$ time between the two edges that enclose the
+    angle -- \texttt{edge\_below} only moves forward, so all grid points
+    together need a single pass over the edges; (b2) time $\to$ value between
+    the two ADC samples around that time (\texttt{signal\_value\_at\_time()}).
+\end{itemize}
 \inputcode[firstline=64,lastline=76]{solutions/wokwi/sheet04_angle/sketch.ino}
 \inputcode[firstline=278,lastline=335]{solutions/wokwi/sheet04_angle/sketch.ino}
-Output: 1449 crank edges, first reference edge \#57 at $t=\SI{37.23}{ms}$
-(angle \SI{360}{\degree}, cam LOW), 17245 grid points. Angle error of the grid:
-max \SI{0.054}{\degree}, rms \SI{0.023}{\degree}. The error is caused by the
-time stamp resolution: an edge is registered up to $\Delta t_\mathrm{cap}$
-late, i.e.\ $\omega\,\Delta t_\mathrm{cap}=27000\,\si{\degree/s}\cdot\SI{2}{\micro s}=\SI{0.054}{\degree}$
-at \SI{4500}{rpm} -- exactly the maximum found. The linear interpolation
-between edges (constant speed over \SI{6}{\degree}) is not the limit: the 1\,\%
-second-order speed ripple changes $\omega$ by only $\approx0.2\,\%$ over a
-tooth. With \texttt{CAPTURE\_TIMER\_TICK\_S 20e-6}: max \SI{0.522}{\degree}, rms
+\emph{Output:} 1449 crank edges, first reference edge \#57 at
+$t=\SI{37.23}{ms}$ (angle \SI{360}{\degree}, cam LOW), 17245 grid points.
+Angle error of the grid: max \SI{0.054}{\degree}, rms \SI{0.023}{\degree}.
+
+\emph{Size of the error.} The error is caused by the time stamp resolution: an
+edge is registered up to $\Delta t_\mathrm{cap}$ late, and during this time the
+crank turns by $\omega\,\Delta t_\mathrm{cap}$. At \SI{4500}{rpm}
+($\omega=\SI{27000}{\degree/s}$) this is
+$27000\,\si{\degree/s}\cdot\SI{2}{\micro s}=\SI{0.054}{\degree}$ -- exactly the
+maximum found. The delay is uniformly distributed between 0 and
+$\Delta t_\mathrm{cap}$, which explains the smaller rms value. The linear
+interpolation between edges (constant speed over \SI{6}{\degree}) is not the
+limit: the 1\,\% second-order speed ripple changes $\omega$ by only
+$\approx0.2\,\%$ over a tooth.
+
+With \texttt{CAPTURE\_TIMER\_TICK\_S 20e-6}: max \SI{0.522}{\degree}, rms
 \SI{0.224}{\degree} (and \SI{0.027}{\degree}/\SI{0.011}{\degree} for
 \SI{1}{\micro s}): the error scales linearly with the capture resolution.
 This is why ECUs time-stamp crank edges with a hardware capture unit instead
@@ -365,36 +570,57 @@ cycle & rpm (mean) & samples/cycle & corr.\ time domain & corr.\ angle domain\\\
 10 & 4079 & 1471 & 0.035 & 0.9986\\\bottomrule
 \end{tabular}
 \end{center}
+The correlation coefficient compares the \emph{shapes} of two segments:
+1 means identical up to offset and gain, 0 means no common shape.
+
 In the angle domain every cycle is (up to the \SI{10}{mV} noise of the model)
 identical to the first one: correlation 0.998 for all cycles. In the time
 domain the correlation collapses already in the second cycle, although the
 segments start exactly at the cycle start and the speed changed by only
-18\,\%: the ion peaks (width a few degrees) at $120^\circ$, $300^\circ$, \dots{}
-arrive \SIrange{1.6}{9}{ms} earlier and are narrower. The time plot shows the
-last cycle compressed to 47\,\% (about 2 cycles in the window of the first
-one), the angle plot shows two congruent curves. Crank-synchronous signals
-are \emph{stationary in the angle domain} and non-stationary in the time
-domain during speed changes; angle-based processing (synchronous averaging,
-order analysis, Sheet~6) requires the resampling.
+18\,\%. The reason: the ion peaks are only a few degrees wide and sit at
+$120^\circ$, $300^\circ$, \dots{} of the cycle; in a faster cycle they arrive
+\SIrange{1.6}{9}{ms} earlier and are narrower, so they no longer overlap with
+the peaks of cycle~1, the products in the correlation sum are small, and the
+coefficient scatters around 0.
 
-d) The combustion vibration is defined by the angle and stays congruent. A
-valve burst is a resonance with fixed frequency and decay time: in the angle
-domain its oscillation period is $\omega/f$ and changes with speed. $3\tau=\SI{1.2}{ms}$
-corresponds to $9000\,\si{\degree/s}\cdot\SI{1.2}{ms}=\SI{10.8}{\degree}$ at
-\SI{1500}{rpm} and \SI{32.4}{\degree} at \SI{4500}{rpm} (one \SI{8}{kHz} period:
-\SI{1.1}{\degree} resp.\ \SI{3.4}{\degree}). Fixed-frequency resonances are
-stationary in the time domain, crank-synchronous ones in the angle domain --
-no single domain makes everything stationary.
+The time plot shows the last cycle compressed to 47\,\% (about 2 cycles in the
+window of the first one), the angle plot shows two congruent curves.
+Crank-synchronous signals are \emph{stationary in the angle domain} and
+non-stationary in the time domain during speed changes; angle-based
+processing (synchronous averaging, order analysis, Sheet~6) requires the
+resampling.
 
-e) The equivalent sampling rate is $f_\mathrm{eq}=\omega/\Delta\theta$;
-$f_\mathrm{eq}>2\cdot\SI{10.5}{kHz}$ requires $\Delta\theta<\omega/\SI{21}{kHz}$:
-\SI{0.17}{\degree} at \SI{600}{rpm} ($\omega=\SI{3600}{\degree/s}$) and
-\SI{1.7}{\degree} at \SI{6000}{rpm}. A fixed angle step that is fine enough
-at idle massively oversamples at high speed, a coarse one aliases at idle.
-Hence: knock sensor (fixed resonances) is sampled time-based with fixed
-$f_s$ and evaluated in a crank-angle \emph{window}; crank-synchronous
-quantities (cylinder pressure, ion current, engine speed per tooth, misfire
-detection) are sampled or resampled angle-based.
+d) The combustion vibration is tied to the crank angle ($0\dots60^\circ$
+after TDC), so in the angle domain it stays congruent at every speed. A valve
+burst is a mechanical resonance with a fixed frequency and decay time; in the
+angle domain its duration and its oscillation period change with speed.
+
+Angular length of $3\tau=\SI{1.2}{ms}$: at \SI{1500}{rpm} the crank turns
+$\omega=6\cdot1500=\SI{9000}{\degree/s}$, so
+$9000\,\si{\degree/s}\cdot\SI{1.2}{ms}=\SI{10.8}{\degree}$; at
+\SI{4500}{rpm} ($\SI{27000}{\degree/s}$) it is \SI{32.4}{\degree}. One
+\SI{8}{kHz} period (\SI{125}{\micro s}) covers \SI{1.1}{\degree} resp.\
+\SI{3.4}{\degree}. Fixed-frequency resonances are stationary in the time
+domain, crank-synchronous ones in the angle domain -- no single domain makes
+everything stationary.
+
+e) An angle step $\Delta\theta$ corresponds to the equivalent sampling rate
+$f_\mathrm{eq}=\omega/\Delta\theta$ (samples per second). Nyquist requires
+$f_\mathrm{eq}>2\cdot\SI{10.5}{kHz}=\SI{21}{kHz}$, so
+$\Delta\theta<\omega/\SI{21}{kHz}$:
+\begin{itemize}
+  \item \SI{600}{rpm}: $\omega=\SI{3600}{\degree/s}$,
+    $\Delta\theta<\SI{0.17}{\degree}$;
+  \item \SI{6000}{rpm}: $\omega=\SI{36000}{\degree/s}$,
+    $\Delta\theta<\SI{1.7}{\degree}$.
+\end{itemize}
+A fixed angle step that is fine enough at idle (\SI{0.17}{\degree}) samples at
+\SI{210}{kHz} at \SI{6000}{rpm}, ten times more than needed; a step that is
+coarse enough for high speed aliases at idle. Hence: the knock sensor (fixed
+resonances) is sampled time-based with a fixed $f_s$ and evaluated in a
+crank-angle \emph{window}; crank-synchronous quantities (cylinder pressure,
+ion current, engine speed per tooth, misfire detection) are sampled or
+resampled angle-based.
 \end{solution}
 
 \begin{deliverables}
