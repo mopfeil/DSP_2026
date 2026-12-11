@@ -7,7 +7,7 @@
  * KNK (GPIO 27) and TDC (GPIO 26, interrupt) are stored with every sample.
  * After each block the knock and valve bursts are analysed
  * (burst_spectrum.h) and the averaged spectrum peaks are printed.
- *   GPIO 2 toggles at every sample -> logic analyzer D0
+ *   GPIO 2 toggles at every sample -> D0 "D0_sample_clock_gpio2"
  * SAMPLING_PERIOD_US is a multiple of the chip update period 20 us:
  *   40 -> 25 kHz   (Nyquist 12.5 kHz > 10.5 kHz)
  *   60 -> 16.7 kHz (10.5 kHz aliases to 6.17 kHz!)

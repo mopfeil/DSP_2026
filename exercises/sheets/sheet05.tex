@@ -185,7 +185,11 @@ block) and the ESP32 project \codefile{wokwi/sheet05\_alias\_esp32/}
 burst (from the rising KNK edge, $4\tau$) and every valve burst (TDC
 $+90^\circ$, $5\tau$), averages the spectra $|X(f)|^2$ of the segments over
 all blocks so far (\texttt{burst\_spectrum.h}, given) and prints the largest
-peaks.
+peaks. The logic analyzer channels carry names in the VCD file
+(\texttt{D0\_sample\_clock\_\dots}, \texttt{D1\_knk\_knock\_burst\_\dots},
+\texttt{D2\_tdc\_pulse\_\dots}, with the pin of the board; attribute
+\texttt{channelNames} in \texttt{diagram.json}), so they appear labelled in
+PulseView or Surfer.
 \par\endgroup
 \begin{tasks}
   \item Uno: the sampling period is \texttt{SAMPLING\_PERIOD\_US} $=$

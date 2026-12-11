@@ -7,8 +7,8 @@
  * block is full the timer stops and loop() prints it as CSV "n,adc,tdc",
  * followed by '#' summary lines (potentiometer A0, noise in the quiet
  * window 140..175 deg after each TDC).
- *   pin 8  toggles at every sample        -> logic analyzer D0
- *   pin 9  HIGH while the ISR is running  -> logic analyzer D1
+ *   pin 8 toggles at every sample       -> D0 "D0_sample_clock_pin8"
+ *   pin 9 HIGH while the ISR is running -> D1 "D1_isr_busy_pin9"
  *   pin 2  (INT0) TDC pulses of the chip; the next sample is flagged
  * Record first, print afterwards: the UART (~11.5 kchar/s) cannot keep up
  * with 5000 CSV lines/s. A hardware timer, not a micros() loop, defines
@@ -103,8 +103,8 @@ void start_timer1_sampling_clock()
 void setup()
 {
     Serial.begin(115200);
-    pinMode(8, OUTPUT);                 /* logic analyzer D0: sample clock */
-    pinMode(9, OUTPUT);                 /* logic analyzer D1: ISR duration */
+    pinMode(8, OUTPUT);                 /* D0_sample_clock_pin8 */
+    pinMode(9, OUTPUT);                 /* D1_isr_busy_pin9: ISR duration */
     pinMode(2, INPUT);                  /* TDC pulses of the engine-sim chip */
     /* the 50 us TDC pulse is too short for polling -> edge interrupt */
     attachInterrupt(digitalPinToInterrupt(2), remember_tdc_pulse, RISING);

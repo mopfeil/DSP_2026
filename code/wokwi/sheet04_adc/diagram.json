@@ -12,7 +12,13 @@
       "left": 160,
       "attrs": { "vmax": "5", "offset": "2.5", "rpm": "3000", "knock_prob": "20", "noise": "50" }
     },
-    { "type": "wokwi-logic-analyzer", "id": "logic1", "top": -140, "left": 330, "attrs": {} }
+    {
+      "type": "wokwi-logic-analyzer",
+      "id": "logic1",
+      "top": -140,
+      "left": 330,
+      "attrs": { "channelNames": "D0_sample_clock_pin8,D1_isr_busy_pin9,D2_tdc_pulse_pin2,D3_knk_knock_burst,D4_unused,D5_unused,D6_unused,D7_unused" }
+    }
   ],
   "connections": [
     [ "pot1:GND", "uno:GND.1", "black", [] ],

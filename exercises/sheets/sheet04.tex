@@ -234,7 +234,11 @@ Open the Uno project \codefile{wokwi/sheet04\_adc/} (sketch, diagram and the
 (A1) into a RAM buffer of 400 samples; the buffer is printed afterwards (the
 UART cannot transmit \SI{5}{kHz}\,$\times$ a CSV line in real time). Pin 8
 toggles at every sample (logic analyzer D0), pin 9 is HIGH while the ISR runs
-(D1), the chip's \texttt{TDC} output (pin 2, INT0) marks combustion TDCs.
+(D1), the chip's \texttt{TDC} output (pin 2, INT0) marks combustion TDCs. The
+channels carry names in the VCD file (\texttt{D0\_sample\_clock\_pin8},
+\texttt{D1\_isr\_busy\_pin9}, \texttt{D2\_tdc\_pulse\_pin2},
+\texttt{D3\_knk\_knock\_burst}; attribute \texttt{channelNames} in
+\texttt{diagram.json}), so they appear labelled in PulseView or Surfer.
 \begin{tasks}
   \item Timer1 runs in CTC mode with prescaler 8. Compute the compare value
     \texttt{OCR1A} for \SI{5}{kHz} and complete \texttt{start\_timer1\_sampling\_clock()}. What

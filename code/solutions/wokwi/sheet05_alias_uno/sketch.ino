@@ -8,7 +8,7 @@
  * every knock burst and every valve burst, averages their spectra
  * (burst_spectrum.h) over all blocks so far and prints the peaks next to
  * the alias frequencies predicted with the folding rule.
- *   pin 8 toggles at every sample -> logic analyzer D0
+ *   pin 8 toggles at every sample -> D0 "D0_sample_clock_pin8"
  * The sampling period is a multiple of the chip's 20 us update period, so
  * every sample sees exactly one chip update (why: Ex. 5.2 d).
  *
@@ -175,7 +175,7 @@ void print_prediction(const __FlashStringHelper *component_name, float tone_freq
 void setup()
 {
     Serial.begin(115200);
-    pinMode(8, OUTPUT);                 /* logic analyzer D0 */
+    pinMode(8, OUTPUT);                 /* D0_sample_clock_pin8 */
     pinMode(3, INPUT);                  /* KNK of the chip */
     pinMode(2, INPUT);                  /* TDC of the chip (INT0) */
     attachInterrupt(digitalPinToInterrupt(2), remember_tdc_pulse, RISING);

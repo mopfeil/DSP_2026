@@ -19,7 +19,13 @@
         "noise": "50"
       }
     },
-    { "type": "wokwi-logic-analyzer", "id": "logic1", "top": -140, "left": 330, "attrs": {} }
+    {
+      "type": "wokwi-logic-analyzer",
+      "id": "logic1",
+      "top": -140,
+      "left": 330,
+      "attrs": { "channelNames": "D0_sample_clock_pin8,D1_knk_knock_burst_pin3,D2_tdc_pulse_pin2,D3_unused,D4_unused,D5_unused,D6_unused,D7_unused" }
+    }
   ],
   "connections": [
     [ "eng:GND", "uno:GND.1", "black", [] ],
