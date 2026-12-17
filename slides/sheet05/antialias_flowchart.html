@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet 5 anti-aliasing program flow</title>
+<meta name="claude:search" content="Flowchart of the Sheet 5 anti-aliasing exercise solution on the ESP32: a 1 MHz analog world is simulated step by step, four test signals run through RC and Butterworth low-pass filters of order 0, 1, 2 and 4, two ADCs at 25 and 50 kHz take every 40th or 20th filter output, tone meters and a noise periodogram measure passband loss, aliased disturbance and aliased noise. Includes the filter magnitude responses with the folding disturbances, alias suppression bars and a stage and result table. Lecture explainer for Exercise 5.3 c and d.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lecture explainer, exact and calm
+   IDEA a datasheet timing chart: swimlanes, signal traces, a reference table
+   PICTURE four lanes: main program, quantised measurement, helpers, jittered measurement; then the two error mechanisms
+   COLOUR white / black, signal red for calls from the main program and for errors, concrete grey lanes
+   TYPE Archivo wide 800 for titles, Archivo for text
+   LAYOUT title, flowchart full width, error figure, counts + reasons, table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#ececec);--mute:light-dark(#5a5a5a,#a8a8a8);--lane:light-dark(#f1f1ee,#181818);--red:light-dark(#e4002b,#ff4d5e);--rule:light-dark(#0b0b0b,#ececec)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--red);padding-bottom:12px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;max-width:80ch}
+.meta{color:var(--mute);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:16px 0 0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border:1.5px solid var(--ink);border-radius:3px;flex:none}
+.sw.hx{clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%);background:var(--ink)}
+.sw.dt{border-style:dashed}
+.sw.ln{height:0;border:0;border-top:2.5px dashed var(--red);border-radius:0}
+.sw.lk{height:0;border:0;border-top:1.6px solid var(--ink);border-radius:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.flow{min-width:960px;width:100%;height:auto;display:block}
+.anat{min-width:760px;width:100%;height:auto;display:block}
+svg text{font-family:Archivo,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-weight:700;font-size:12.5px}
+svg .s{font-size:11px}
+svg .lab{font-size:11px;paint-order:stroke;stroke:var(--lane);stroke-width:4px;stroke-linejoin:round}
+svg .lab.r{fill:var(--red);font-weight:600}
+svg .lane{fill:var(--lane)}
+svg .hd{font-weight:800;font-size:13.5px;font-stretch:112%}
+svg .hd2{font-size:11.5px;fill:var(--mute)}
+svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+svg .box.data{stroke-dasharray:5 3}
+svg .a{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .a.r{stroke:var(--red);stroke-width:2;stroke-dasharray:6 4}
+svg .tr{fill:none;stroke:var(--ink);stroke-width:2}
+svg .tr.r{stroke:var(--red)}
+svg .fine{fill:none;stroke:var(--mute);stroke-width:1.2}
+svg .grid{stroke:var(--mute);stroke-width:1;stroke-dasharray:2 4}
+svg .ax{stroke:var(--ink);stroke-width:1.2}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px;align-items:start}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 5em;gap:12px;align-items:center;font-size:14px}
+.bar .tk{height:22px;background:var(--lane);position:relative}
+.bar .tk i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .tk i.r{background:var(--red)}
+.bar b{font-weight:600}
+.bar .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+thead th{border-bottom:2.5px solid var(--rule);font-weight:700}
+td:first-child{font-weight:600}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:400}.bar{grid-template-columns:8em minmax(0,1fr) 4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the Sheet 5 anti-aliasing sketch runs</h1>
+<p class="lead">This sketch has no circuit and no interrupts. It runs once in <code>setup()</code> and simulates the analog world in steps of 1&nbsp;µs. In every step four test signals go through 16 analog low-pass filters (orders 0, 1, 2 and 4 for each signal). Two ADCs, at 25 and 50&nbsp;kHz, take every 40th or 20th filter output and feed it to the measurements. All filters and both sampling rates run in a single pass of 42&nbsp;ms; nothing of the 1&nbsp;MHz signals is stored.</p>
+<ul class="key">
+<li><span class="sw"></span>code that runs</li>
+<li><span class="sw hx"></span>decision</li>
+<li><span class="sw dt"></span>data</li>
+<li><span class="sw ln"></span>the main loop and its return</li>
+<li><span class="sw lk"></span>call of a helper or branch</li>
+</ul>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<figure>
+<div class="scroll"><svg id="flow" class="flow" viewBox="0 0 1100 800" role="img" aria-label="Flowchart in four lanes: the main program sets up meters and filters, runs 42000 steps of the analog world and prints one table per sampling rate; one step computes the four test signals, filters them and, at ADC instants, feeds the samples to the meters; the filter lane steps an RC filter or one or two biquad sections; the measurement lane correlates tones and computes the noise spectrum."></svg></div>
+<figcaption>The second lane is the body of the main loop: it runs 42000 times, once per microsecond of simulated time. The first 2000 steps only let the filters settle. Results in the boxes are from the reference solution.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--lane)"><div class="wrap">
+<h2>What the filter has to stop</h2>
+<p>The disturbance sits at f<sub>d</sub> = f<sub>s</sub> − 6.5&nbsp;kHz. After sampling it lands exactly on the 6.5&nbsp;kHz knock frequency, so whatever the filter lets through at f<sub>d</sub> ends up in the knock band. The sampled alias amplitude equals |H(f<sub>d</sub>)|: the filter acts before the ADC, the sampler only moves the remainder.</p>
+<figure>
+<div class="scroll"><svg id="anat" class="anat" viewBox="0 0 1000 400" role="img" aria-label="Magnitude in dB over frequency from 1 to 100 kilohertz for the RC filter and the Butterworth filters of order 2 and 4, all with 12 kilohertz cut-off. Markers show the knock tones at 6.5 and 10.5 kilohertz and the disturbances at 18.5 kilohertz for 25 kilohertz sampling and 43.5 kilohertz for 50 kilohertz sampling."></svg></div>
+<figcaption>|H(f)| = 1/√(1 + (f/f<sub>c</sub>)<sup>2n</sup>), f<sub>c</sub> = 12&nbsp;kHz; the RC filter is order n = 1. Dots: the attenuation at each disturbance frequency, as the program measures it.</figcaption>
+</figure>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>Alias of the disturbance</h2>
+<p>Amplitude after sampling relative to the 0.5&nbsp;V input, in dB. The longer the bar, the better the filter suppresses the alias.</p>
+<div class="bars" id="bars"></div>
+<p class="meta" style="margin-top:12px">40&nbsp;dB suppression of everything that folds into 0 … 10.5&nbsp;kHz needs order 25 at 25&nbsp;kHz (the critical frequency 14.5&nbsp;kHz is only 1.21 f<sub>c</sub>), but only order 4 at 50&nbsp;kHz (39.5&nbsp;kHz = 3.29 f<sub>c</sub>).</p>
+</div>
+<div>
+<h2>Why it is built this way</h2>
+<p><b>One pass, nothing stored.</b> 42&nbsp;ms at 1&nbsp;MHz would be 42000 values per signal and filter. Every step computes the signals, steps all 16 filters and hands the ADC samples on at once. Only the sampled noise (8 buffers, 48&nbsp;KB) is kept for its spectrum.</p>
+<p><b>Exact filter steps.</b> The input is held constant for 1&nbsp;µs. Over such a step the RC filter decays by exactly a = e<sup>−ω<sub>c</sub>Δt</sup>, and a biquad moves its state by a fixed matrix: state ← A·state + B·x. A and B are found once by integrating the differential equation with RK4.</p>
+<p><b>One signal per effect.</b> The filters are linear, so the knock tones, the disturbance and the noise each get their own filters and can be measured without disturbing each other.</p>
+<p><b>Amplitude by correlation.</b> Σ x cos and Σ x sin over whole periods give A = 2|sum|/N. Other frequencies average out; 40&nbsp;ms hold 260 periods of 6.5&nbsp;kHz and 420 of 10.5&nbsp;kHz.</p>
+<p><b>Same random numbers everywhere.</b> The noise uses the xorshift32 generator from Sheet 4, so the table is the same in Wokwi and on a PC.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What each stage produces</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Stage</th><th>Work</th><th>Result (reference solution)</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</div></section>
+
+<script>
+{
+const F=document.getElementById('flow'),AN=document.getElementById('anat');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- flowchart: four lanes 254 wide, boxes at lane+10, 222 wide ---------- */
+const LX=[12,286,560,834];
+const bx=(lane,y,h,k,l)=>({x:LX[lane]+10,y,w:222,h,k,l});
+const B=[
+ /* lane 0: main program */
+ bx(0,56,52,'',['setup(): runs once','calls run_all_measurements()']),
+ bx(0,128,66,'',['Set up per fs and order','every 40th / 20th µs is sampled','f_d = 18.5 / 43.5 kHz, noise buffers']),
+ bx(0,218,52,'',['init_analog_lowpass() × 16','4 signals × orders 0, 1, 2, 4']),
+ bx(0,294,66,'',['The analog world','i = 0 … 41999, one step = 1 µs','2 ms settling + 40 ms measured']),
+ bx(0,400,66,'',['For fs = 25 and 50 kHz','print f_d and the first frequency','that folds into 0 … 10.5 kHz']),
+ bx(0,490,66,'',['For each order: one row','gains 6.5k, 10.5k, alias of f_d,','theory |H(f_d)|, noise 5–11 kHz']),
+ bx(0,590,44,'',['Free the noise buffers']),
+ bx(0,658,52,'',['Print "done."','loop() stays empty']),
+ /* lane 1: one step */
+ bx(1,56,44,'',['t = i · 1 µs']),
+ bx(1,124,80,'',['Four test signals at t','knock: 1 V at 6.5 + 0.5 V at 10.5 kHz','disturbance: 0.5 V at f_d (one per fs)','noise: σ = 0.1 V, new every µs']),
+ bx(1,228,52,'',['Every signal through every filter','16 × analog_lowpass_step()']),
+ bx(1,304,56,'hex',['Still settling ? (i < 2000)','yes: next i']),
+ bx(1,384,56,'hex',['ADC instant of this fs ?','every 40th (25 k) / 20th (50 k) i']),
+ bx(1,464,66,'',['For each order','3 tone meters: 6.5k, 10.5k, alias','store the sampled noise']),
+ bx(1,572,44,'',['All 42000 steps done']),
+ /* lane 2: filters */
+ bx(2,56,56,'hex',['analog_lowpass_step(): order ?','0: output = input']),
+ bx(2,136,66,'',['1: RC, exact step','y ← a · y + (1 − a) · x','a = exp(−2π fc · 1 µs) = 0.927']),
+ bx(2,234,52,'',['2: one biquad section','Q = 0.707']),
+ bx(2,310,66,'',['4: two sections in series','Q = 1.307, then Q = 0.541','together maximally flat']),
+ bx(2,400,52,'',['Section step','(y, y′) ← A · (y, y′) + B · x']),
+ bx(2,640,66,'',['design_biquad_section(f0, Q)','RK4 over 1 µs in 100 substeps:','(1,0), (0,1) → A;  rest, x = 1 → B']),
+ bx(2,730,40,'data',['16 filters (4 signals × 4 orders)']),
+ /* lane 3: measurements */
+ bx(3,56,66,'',['add_to_tone_meter(x, n)','phase = 2π f n / fs','Σ x · cos(phase), Σ x · sin(phase)']),
+ bx(3,146,52,'',['tone_meter_amplitude()','A = 2 |sum| / N, whole periods']),
+ bx(3,222,80,'',['band_noise_ratio(), at the end','|X(f)|² / N every 25 Hz, 5 … 11 kHz','phasor recursion in float','÷ PSD of the unfiltered noise']),
+ bx(3,326,52,'',['butterworth_magnitude()','theory: 1 / √(1 + (f / fc)^2n)']),
+ bx(3,410,40,'data',['24 tone meters (2 fs × 4 orders × 3)']),
+ bx(3,458,40,'data',['noise samples: 8 buffers, 48 KB'])
+];
+const cx=l=>LX[l]+121, rx=l=>LX[l]+232, lx=l=>LX[l]+10;
+const down=(l,y1,y2,lab)=>({p:`${cx(l)},${y1} ${cx(l)},${y2}`,lab:lab?[cx(l)+8,y2-8,lab,0,'start']:null});
+const A=[
+ down(0,108,128),down(0,194,218),down(0,466,490),down(0,556,590,'after both fs'),down(0,634,658),
+ {p:`${rx(0)},540 ${LX[0]+240},540 ${LX[0]+240},420 ${rx(0)},420`,lab:[LX[0]+250,480,'next fs',-90,'middle']},
+ /* main loop: into lane 1 and back */
+ {p:`${rx(0)},327 272,327 272,78 ${lx(1)},78`,r:1,lab:[264,200,'runs 42000×',-90,'middle']},
+ {p:`${lx(1)},594 272,594 272,450 ${rx(0)},450`,r:1,lab:[264,522,'returns',-90,'middle']},
+ /* setup calls */
+ {p:`${rx(0)},244 282,244 282,700 ${lx(2)},700`,lab:[407,694,'16 × design (orders 2, 4)',0,'middle']},
+ /* lane 1 */
+ down(1,100,124),down(1,204,228),down(1,280,304),down(1,360,384,'no'),down(1,440,464,'yes'),down(1,530,572,'after the last i'),
+ {p:`${rx(1)},497 ${LX[1]+240},497 ${LX[1]+240},78 ${rx(1)},78`,lab:[LX[1]+250,290,'next i',-90,'middle']},
+ {p:`${rx(1)},254 548,254 548,84 ${lx(2)},84`},
+ {p:`${rx(1)},514 816,514 816,89 ${lx(3)},89`},
+ /* main print -> measurements */
+ {p:`${rx(0)},548 824,548 824,172 ${lx(3)},172`,lab:[680,542,'the table rows call the measurements',0,'middle']},
+ /* lane 2: branches */
+ down(2,112,136,'1'),
+ {p:`${lx(2)},84 ${LX[2]+4},84 ${LX[2]+4},260 ${lx(2)},260`,lab:[LX[2]+16,228,'2',0,'start']},
+ {p:`${LX[2]+4},260 ${LX[2]+4},343 ${lx(2)},343`,lab:[LX[2]+16,304,'4',0,'start']},
+ down(2,376,400),
+ {p:`${rx(2)},260 ${LX[2]+240},260 ${LX[2]+240},426 ${rx(2)},426`},
+ down(2,706,730,'fills')
+];
+const box=b=>{
+ const l=b.l.filter(Boolean);
+ const sh=b.k==='hex'?`<polygon class="box" points="${b.x+12},${b.y} ${b.x+b.w-12},${b.y} ${b.x+b.w},${b.y+b.h/2} ${b.x+b.w-12},${b.y+b.h} ${b.x+12},${b.y+b.h} ${b.x},${b.y+b.h/2}"/>`
+  :`<rect class="box ${b.k}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>`;
+ const one=l.length===1,y0=b.y+(b.h-l.length*15)/2+11;
+ return sh+l.map((t,i)=>`<text class="${i||(one&&b.k==='data')?'s':'t'}" x="${b.x+b.w/2}" y="${y0+i*15}" text-anchor="middle">${esc(t)}</text>`).join('');
+};
+const arrow=a=>{
+ let s=`<polyline class="a${a.r?' r':''}" points="${a.p}"${a.n?'':` marker-end="url(#${a.r?'mr':'mk'})"`}/>`;
+ if(a.lab&&a.lab[2]){const[x,y,t,rot,anc]=a.lab;s+=`<text class="lab${a.r?' r':''}" x="${x}" y="${y}" text-anchor="${anc||'start'}"${rot?` transform="rotate(${rot} ${x} ${y})"`:''}>${esc(t)}</text>`}
+ return s;
+};
+const defs=`<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--red)"/></marker></defs>`;
+const HD=[['Main program','run_all_measurements()'],['One step of 1 µs','body of the main loop'],['Analog low-pass filters','orders 0, 1, 2, 4,  fc = 12 kHz'],['Measurements on the samples','tone meters, noise spectrum, theory']];
+F.innerHTML=defs+LX.map((x,i)=>`<rect class="lane" x="${x}" y="8" width="254" height="784" rx="6"/><text class="hd" x="${x+12}" y="28">${esc(HD[i][0])}</text><text class="hd2" x="${x+12}" y="44">${esc(HD[i][1])}</text>`).join('')
+ +A.map(arrow).join('')+B.map(box).join('');
+
+/* ---------- magnitude responses ---------- */
+{
+ const fc=12, H=(n,f)=>1/Math.sqrt(1+Math.pow(f/fc,2*n)), dB=v=>20*Math.log10(v);
+ const X=f=>110+Math.log10(f)/2*820, Y=d=>40+(-d)/60*300;   /* 1..100 kHz, 0..-60 dB */
+ let g='';
+ [1,2,5,10,20,50,100].forEach(f=>g+=`<line class="grid" x1="${X(f)}" y1="${Y(0)}" x2="${X(f)}" y2="${Y(-60)}"/><text class="s" x="${X(f)}" y="${Y(-60)+18}" text-anchor="middle">${f} kHz</text>`);
+ [0,-20,-40,-60].forEach(d=>g+=`<line class="grid" x1="${X(1)}" y1="${Y(d)}" x2="${X(100)}" y2="${Y(d)}"/><text class="s" x="${X(1)-8}" y="${Y(d)+4}" text-anchor="end">${d} dB</text>`);
+ g+=`<line class="ax" x1="${X(1)}" y1="${Y(-60)}" x2="${X(100)}" y2="${Y(-60)}"/><line class="ax" x1="${X(1)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(-60)}"/>`;
+ /* bands */
+ g+=`<rect x="${X(6.5)}" y="${Y(0)}" width="${X(10.5)-X(6.5)}" height="${Y(-60)-Y(0)}" style="fill:var(--ink);opacity:.07"/><text class="s" x="${(X(6.5)+X(10.5))/2}" y="${Y(-60)-8}" text-anchor="middle">knock 6.5–10.5</text>`;
+ g+=`<line class="grid" x1="${X(12)}" y1="${Y(0)-10}" x2="${X(12)}" y2="${Y(-60)}" style="stroke:var(--ink);stroke-dasharray:4 3"/><text class="s" x="${X(12)+4}" y="${Y(0)-14}">fc = 12 kHz</text>`;
+ const st=[['RC (n = 1)',1,'stroke-dasharray:2 3'],['n = 2',2,'stroke-dasharray:8 4'],['n = 4',4,'']];
+ st.forEach(([name,n,dash],k)=>{let p='';for(let i=0;i<=400;i++){const f=Math.pow(10,i/200);const d=Math.max(-60,dB(H(n,f)));p+=`${i?'L':'M'}${X(f).toFixed(1)},${Y(d).toFixed(1)}`}
+  g+=`<path class="tr" style="stroke-width:1.8;${dash}" d="${p}"/>`;
+  const fl=n===4?28:75,dl=Math.max(-60,dB(H(n,fl)));g+=`<text class="lab" x="${X(fl)+8}" y="${Y(dl)+(n===4?4:-8)}" style="stroke:var(--lane)">${name}</text>`});
+ [[18.5,'f_d at fs = 25 kHz'],[43.5,'f_d at fs = 50 kHz']].forEach(([f,l],j)=>{
+  g+=`<line class="tr r" style="stroke-width:1.4;stroke-dasharray:5 4" x1="${X(f)}" y1="${Y(0)-10}" x2="${X(f)}" y2="${Y(-60)}"/><text class="lab r" x="${X(f)+5}" y="${Y(0)-14+j*0}" style="stroke:var(--lane)">${l}</text>`;
+  [1,2,4].forEach(n=>g+=`<circle cx="${X(f)}" cy="${Y(dB(H(n,f)))}" r="4.5" style="fill:var(--red)"/>`);
+ });
+ AN.innerHTML=g;
+}
+
+/* ---------- alias bars ---------- */
+const M=[['25 kHz, RC','−5.3 dB',5.3],['25 kHz, n = 2','−8.2 dB',8.2],['25 kHz, n = 4','−15.2 dB',15.2],['50 kHz, RC','−11.5 dB',11.5],['50 kHz, n = 2','−22.4 dB',22.4],['50 kHz, n = 4','−44.8 dB',44.8]];
+document.getElementById('bars').innerHTML=M.map(m=>`<div class="bar"><b>${esc(m[0])}</b><div class="tk"><i class="${m[0].startsWith('50')?'r':''}" style="width:${(m[2]/44.8*100).toFixed(1)}%"></i></div><span class="v">${esc(m[1])}</span></div>`).join('');
+
+/* ---------- table ---------- */
+const ROWS=[
+ ['Set-up','meters, 8 noise buffers, 16 filters','Biquad matrices A, B from RK4 once; RC decay a = 0.927 per µs.'],
+ ['Analog world','42000 steps: 4 signals, 16 filter steps each','Filter outputs every µs; after 2000 settling steps the ADCs take 1000 samples (25 kHz) and 2000 samples (50 kHz).'],
+ ['Passband','tone meters at 6.5 and 10.5 kHz','Gains follow |H(f)|: RC −1.12 / −2.47 dB, n = 2 −0.36 / −2.01 dB, n = 4 −0.03 / −1.29 dB. The same at both fs.'],
+ ['Disturbance','tone meter at 6.5 kHz on the f_d signal','The alias amplitude equals |H(f_d)| (table above): at 25 kHz at most 15.2 dB suppression, at 50 kHz up to 44.8 dB.'],
+ ['Noise','periodogram 5–11 kHz of the stored samples','Without filter the band noise rises by 16.3 dB (25 kHz) and 13.0 dB (50 kHz): the whole 500 kHz band folds in. Already the RC filter removes most of this (+2.0 / −0.7 dB).'],
+ ['d) Required order','computed by hand from |H|','40 dB suppression: order 25 at 25 kHz, order 4 at 50 kHz. Recommendation: oversample, simple 2nd–4th-order analog filter, then digital low-pass and decimation (Sheet 10).']
+];
+document.getElementById('rows').innerHTML=ROWS.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>

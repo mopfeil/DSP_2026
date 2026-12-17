@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet 4 quantisation program flow</title>
+<meta name="claude:search" content="Flowchart of the Sheet 4 quantisation and jitter exercise solution on the ESP32: the main program runs 56 SNR measurements of 10000 samples each; one function quantises a sine with N bits, another samples it at jittered instants, helpers round and clip, draw Gaussian numbers and compute the SNR in dB. Includes a drawing of quantisation error and jitter error, the measurement counts and a stage and result table. Lecture explainer for Exercise 4.3.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lecture explainer, exact and calm
+   IDEA a datasheet timing chart: swimlanes, signal traces, a reference table
+   PICTURE four lanes: main program, quantised measurement, helpers, jittered measurement; then the two error mechanisms
+   COLOUR white / black, signal red for calls from the main program and for errors, concrete grey lanes
+   TYPE Archivo wide 800 for titles, Archivo for text
+   LAYOUT title, flowchart full width, error figure, counts + reasons, table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#ececec);--mute:light-dark(#5a5a5a,#a8a8a8);--lane:light-dark(#f1f1ee,#181818);--red:light-dark(#e4002b,#ff4d5e);--rule:light-dark(#0b0b0b,#ececec)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--red);padding-bottom:12px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;max-width:80ch}
+.meta{color:var(--mute);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:16px 0 0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border:1.5px solid var(--ink);border-radius:3px;flex:none}
+.sw.hx{clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%);background:var(--ink)}
+.sw.dt{border-style:dashed}
+.sw.ln{height:0;border:0;border-top:2.5px dashed var(--red);border-radius:0}
+.sw.lk{height:0;border:0;border-top:1.6px solid var(--ink);border-radius:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.flow{min-width:960px;width:100%;height:auto;display:block}
+.anat{min-width:760px;width:100%;height:auto;display:block}
+svg text{font-family:Archivo,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-weight:700;font-size:12.5px}
+svg .s{font-size:11px}
+svg .lab{font-size:11px;paint-order:stroke;stroke:var(--lane);stroke-width:4px;stroke-linejoin:round}
+svg .lab.r{fill:var(--red);font-weight:600}
+svg .lane{fill:var(--lane)}
+svg .hd{font-weight:800;font-size:13.5px;font-stretch:112%}
+svg .hd2{font-size:11.5px;fill:var(--mute)}
+svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+svg .box.data{stroke-dasharray:5 3}
+svg .a{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .a.r{stroke:var(--red);stroke-width:2;stroke-dasharray:6 4}
+svg .tr{fill:none;stroke:var(--ink);stroke-width:2}
+svg .tr.r{stroke:var(--red)}
+svg .fine{fill:none;stroke:var(--mute);stroke-width:1.2}
+svg .grid{stroke:var(--mute);stroke-width:1;stroke-dasharray:2 4}
+svg .ax{stroke:var(--ink);stroke-width:1.2}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px;align-items:start}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 5em;gap:12px;align-items:center;font-size:14px}
+.bar .tk{height:22px;background:var(--lane);position:relative}
+.bar .tk i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .tk i.r{background:var(--red)}
+.bar b{font-weight:600}
+.bar .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+thead th{border-bottom:2.5px solid var(--rule);font-weight:700}
+td:first-child{font-weight:600}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:400}.bar{grid-template-columns:8em minmax(0,1fr) 4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the Sheet 4 quantisation sketch runs</h1>
+<p class="lead">This sketch has no circuit and no interrupts. It runs once in <code>setup()</code> and makes 56 measurements, each of 10000 samples. Every measurement works the same way: it fills one array with ideal sine samples and a second array with the same samples after one imperfection, a quantiser or a timing error. The difference between the two arrays is the error, and its power relative to the signal power gives the SNR.</p>
+<ul class="key">
+<li><span class="sw"></span>code that runs</li>
+<li><span class="sw hx"></span>decision</li>
+<li><span class="sw dt"></span>array on the heap</li>
+<li><span class="sw ln"></span>measurement called by the main program</li>
+<li><span class="sw lk"></span>call of a helper</li>
+</ul>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<figure>
+<div class="scroll"><svg id="flow" class="flow" viewBox="0 0 1100 900" role="img" aria-label="Flowchart in four lanes: the main program loops over parts a/b, c and d and calls one of two measurement functions; the quantised-sine measurement and the jittered-sampling measurement each fill the two sample arrays and call the helpers for rounding, Gaussian random numbers and the SNR in dB."></svg></div>
+<figcaption>The main program on the left calls the two measurement lanes. Both measurements use the helpers in the third lane and return one SNR value. The numbers in the print boxes are the output of the reference solution.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--lane)"><div class="wrap">
+<h2>What one measurement compares</h2>
+<p>Both imperfections turn the ideal sample into a slightly different value. The quantiser rounds the value to the nearest step Δ, so the error stays within ±Δ/2. Jitter takes the sample at a slightly wrong instant, so the error is the slope of the sine times the timing error. That is why jitter hurts most at high frequencies and at the zero crossings, where the sine is steepest.</p>
+<figure>
+<div class="scroll"><svg id="anat" class="anat" viewBox="0 0 1000 400" role="img" aria-label="Left: one sine period quantised with 3 bits, a staircase, and below it the error that stays between minus and plus half a step. Right: a zoom on a zero crossing; the sample taken a little late lies higher on the sine, and the difference equals the slope times the timing error."></svg></div>
+<figcaption>Left drawn with N = 3 (Δ = 0.25) so the steps are visible; the program starts at N = 4. Right: the timing error δ is drawn large. In the program it is Gaussian with σ<sub>j</sub> = 0.1, 1 or 4&nbsp;µs, a new value for every sample.</figcaption>
+</figure>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>What the run computes</h2>
+<p>56 measurements of 10000 samples each, so 560000 ideal and 560000 distorted samples. The ESP32 has an FPU only for float; the sines and sums are in double and run in software, so the run takes a while.</p>
+<div class="bars" id="bars"></div>
+<p class="meta" style="margin-top:12px">The two arrays (2 × 10000 float = 80 KB) are allocated once with <code>malloc()</code> and reused by every measurement. They would not fit on the 8 KB stack of the Arduino task.</p>
+</div>
+<div>
+<h2>Why it is built this way</h2>
+<p><b>Same samples, one difference.</b> The quantiser gets the stored float of the ideal sample, not a fresh double. The two arrays then differ only by the quantisation, not by float rounding.</p>
+<p><b>Rounding with floor(x/Δ + 0.5).</b> A cast to an integer truncates towards zero. For negative inputs that would round in the wrong direction and bias the error.</p>
+<p><b>Full scale is 1 − Δ/2.</b> The largest code is +1 − Δ. An amplitude of 1 − Δ/2 reaches it without clipping. For small N this lowers the signal power noticeably.</p>
+<p><b>An odd test frequency.</b> 1234.5&nbsp;Hz is no simple fraction of 50&nbsp;kHz, so the quantisation error does not repeat periodically and behaves like noise.</p>
+<p><b>Own random generator.</b> xorshift32 with a fixed seed gives the same table in Wokwi and on any PC; rand() differs between C libraries. Uniform numbers lie in the open interval (0, 1), because Box-Muller takes log(u).</p>
+<p><b>Exact sine, no approximation.</b> The jittered sample is the true sine at the jittered instant. The program can therefore check the small-angle rule −20 log<sub>10</sub>(2π f σ<sub>j</sub>) instead of assuming it.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What each stage produces</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Stage</th><th>Measurements</th><th>Result (reference solution)</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</div></section>
+
+<script>
+{
+const F=document.getElementById('flow'),AN=document.getElementById('anat');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- flowchart: four lanes 254 wide, boxes at lane+10, 222 wide ---------- */
+const LX=[12,286,560,834];
+const bx=(lane,y,h,k,l)=>({x:LX[lane]+10,y,w:222,h,k,l});
+const B=[
+ /* lane 0: main program */
+ bx(0,56,52,'',['setup(): runs once','calls run_all_measurements()']),
+ bx(0,128,52,'',['Allocate the two sample arrays','2 × 10000 float = 80 KB']),
+ bx(0,200,52,'',['a/b) For N = 4 … 16','step Δ = 2 / 2^N']),
+ bx(0,272,66,'',['Measure twice','amplitude 1 − Δ/2 (full scale)','amplitude 0.1 (−20 dBFS)']),
+ bx(0,362,52,'',['Print one row','next to the rule 6.02 N + 1.76 dB']),
+ bx(0,438,44,'',['Stem plot: deviation from the rule']),
+ bx(0,506,66,'',['c) For σj = 0.1, 1, 4 µs','and f = 100 Hz … 20 kHz','no quantiser (N = 0)']),
+ bx(0,596,52,'',['Print one row','next to −20 log10(2π f σj)']),
+ bx(0,672,66,'',['d) The same with N = 12','3 σj × 4 frequencies','print SNR and ENOB']),
+ bx(0,762,44,'',['Print f where both noises are equal']),
+ bx(0,830,44,'',['Free the arrays, print "done."']),
+ /* lane 1: quantised sine */
+ bx(1,56,52,'',['For every sample n < 10000','t = n / 50 kHz']),
+ bx(1,132,66,'',['Ideal sample','A · sin(2π · 1234.5 Hz · t + 0.3)','stored as float']),
+ bx(1,222,66,'',['Quantised sample','quantise_ideal_adc(stored, N)','differs only by the quantiser']),
+ bx(1,312,52,'',['Return measure_snr_db()','over both arrays']),
+ /* lane 2: helpers */
+ bx(2,56,66,'',['quantise_ideal_adc(x, N)','code = floor(x / Δ + 0.5)','clip to −2^(N−1) … 2^(N−1) − 1']),
+ bx(2,146,44,'',['Return code · Δ','back in input units']),
+ bx(2,230,66,'',['gaussian_random_std_normal()','2 × xorshift32 → uniform in (0, 1)','Box-Muller → one N(0, 1) value']),
+ bx(2,320,66,'',['measure_snr_db(ideal, distorted)','Σ x² and Σ (distorted − x)²','in double, then 10 log10 of the ratio']),
+ bx(2,420,40,'data',['ideal_samples[10000]  (float)']),
+ bx(2,468,40,'data',['distorted_samples[10000]  (float)']),
+ /* lane 3: jittered sampling */
+ bx(3,56,52,'',['For every sample n < 10000','A = 0.999, ideal instant nTs']),
+ bx(3,132,52,'',['Ideal sample','A · sin(2π f nTs + 0.3)']),
+ bx(3,208,66,'',['Jittered instant','nTs + σj · N(0, 1)','a new timing error per sample']),
+ bx(3,298,52,'',['ADC value','the same sine at that instant']),
+ bx(3,374,56,'hex',['N > 0 ?  (part d)','yes: quantise_ideal_adc(value, N)']),
+ bx(3,454,44,'',['Store both samples']),
+ bx(3,522,52,'',['Return measure_snr_db()','over both arrays'])
+];
+const cx=l=>LX[l]+121, rx=l=>LX[l]+232, lx=l=>LX[l]+10;
+const down=(l,y1,y2,lab)=>({p:`${cx(l)},${y1} ${cx(l)},${y2}`,lab:lab?[cx(l)+8,y2-8,lab,0,'start']:null});
+const A=[
+ down(0,108,128),down(0,180,200),down(0,252,272),down(0,338,362),down(0,414,438,'after N = 16'),down(0,482,506),down(0,572,596),down(0,648,672,'after 18 rows'),down(0,738,762),down(0,806,830),
+ {p:`${rx(0)},388 ${LX[0]+240},388 ${LX[0]+240},226 ${rx(0)},226`,lab:[LX[0]+250,307,'next N',-90,'middle']},
+ {p:`${rx(0)},622 ${LX[0]+240},622 ${LX[0]+240},524 ${rx(0)},524`,lab:[LX[0]+250,594,'next row',-90,'middle']},
+ /* measurements called by the main program */
+ {p:`${rx(0)},305 280,305 280,82 ${lx(1)},82`,r:1,lab:[280,150,'calls 26×',-90,'middle']},
+ {p:`${rx(0)},556 822,556 822,82 ${lx(3)},82`,r:1,lab:[407,550,'c) calls 18× with N = 0',0,'middle']},
+ {p:`${rx(0)},705 822,705 822,556`,r:1,n:1,lab:[407,699,'d) calls 12× with N = 12',0,'middle']},
+ /* lane 1 */
+ down(1,108,132),down(1,198,222),down(1,288,312,'after n = 9999'),
+ {p:`${rx(1)},276 ${LX[1]+240},276 ${LX[1]+240},82 ${rx(1)},82`,lab:[LX[1]+250,180,'next n',-90,'middle']},
+ /* lane 1 -> helpers */
+ {p:`${rx(1)},240 548,240 548,89 ${lx(2)},89`},
+ {p:`${rx(1)},338 548,338 548,353 ${lx(2)},353`},
+ /* helpers */
+ down(2,122,146),
+ /* lane 3 */
+ down(3,108,132),down(3,184,208),down(3,274,298),down(3,350,374),down(3,430,454),down(3,498,522,'after n = 9999'),
+ {p:`${rx(3)},476 ${LX[3]+240},476 ${LX[3]+240},82 ${rx(3)},82`,lab:[LX[3]+250,280,'next n',-90,'middle']},
+ /* lane 3 -> helpers */
+ {p:`${lx(3)},241 814,241 814,263 ${rx(2)},263`},
+ {p:`${lx(3)},402 808,402 808,104 ${rx(2)},104`},
+ {p:`${lx(3)},548 802,548 802,353 ${rx(2)},353`}
+];
+const box=b=>{
+ const sh=b.k==='hex'?`<polygon class="box" points="${b.x+12},${b.y} ${b.x+b.w-12},${b.y} ${b.x+b.w},${b.y+b.h/2} ${b.x+b.w-12},${b.y+b.h} ${b.x+12},${b.y+b.h} ${b.x},${b.y+b.h/2}"/>`
+  :`<rect class="box ${b.k}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>`;
+ const one=b.l.length===1,y0=b.y+(b.h-b.l.length*15)/2+11;
+ return sh+b.l.map((t,i)=>`<text class="${i||(one&&b.k==='data')?'s':'t'}" x="${b.x+b.w/2}" y="${y0+i*15}" text-anchor="middle">${esc(t)}</text>`).join('');
+};
+const arrow=a=>{
+ let s=`<polyline class="a${a.r?' r':''}" points="${a.p}"${a.n?'':` marker-end="url(#${a.r?'mr':'mk'})"`}/>`;
+ if(a.lab){const[x,y,t,rot,anc]=a.lab;s+=`<text class="lab${a.r?' r':''}" x="${x}" y="${y}" text-anchor="${anc||'start'}"${rot?` transform="rotate(${rot} ${x} ${y})"`:''}>${esc(t)}</text>`}
+ return s;
+};
+const defs=`<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--red)"/></marker></defs>`;
+const HD=[['Main program','run_all_measurements()'],['Quantised sine (a, b)','measure_snr_of_quantised_sine(A, N)'],['Helpers','used by both measurements'],['Jittered sampling (c, d)','measure_snr_of_jittered_sampling(f, σj, N)']];
+F.innerHTML=defs+LX.map((x,i)=>`<rect class="lane" x="${x}" y="8" width="254" height="884" rx="6"/><text class="hd" x="${x+12}" y="28">${esc(HD[i][0])}</text><text class="hd2" x="${x+12}" y="44">${esc(HD[i][1])}</text>`).join('')
+ +A.map(arrow).join('')+B.map(box).join('');
+
+/* ---------- the two error mechanisms ---------- */
+{
+ let g='';
+ /* left: N = 3 quantiser over one period */
+ const D=0.25,Am=1-D/2,q=x=>Math.max(-4,Math.min(3,Math.floor(x/D+0.5)))*D;
+ const X=u=>70+u*390, Y=v=>165-v*105, YE=e=>330-e*160;
+ g+=`<text class="t" x="70" y="28">Quantisation: error within ±Δ/2</text>`;
+ g+=`<line class="ax" x1="70" y1="165" x2="470" y2="165"/><line class="ax" x1="70" y1="50" x2="70" y2="280"/>`;
+ for(let c=-4;c<=3;c++)g+=`<line class="grid" x1="70" y1="${Y(c*D)}" x2="470" y2="${Y(c*D)}"/>`;
+ g+=`<text class="s" x="64" y="${Y(1-D)+4}" text-anchor="end">1 − Δ</text><text class="s" x="64" y="${Y(-1)+4}" text-anchor="end">−1</text><text class="s" x="64" y="${Y(0)+4}" text-anchor="end">0</text>`;
+ let fine='',stair='',err='';
+ for(let i=0;i<=800;i++){const u=i/800,x=Am*Math.sin(2*Math.PI*u+0.3);fine+=`${i?'L':'M'}${X(u).toFixed(1)},${Y(x).toFixed(1)}`;stair+=`${i?'L':'M'}${X(u).toFixed(1)},${Y(q(x)).toFixed(1)}`;err+=`${i?'L':'M'}${X(u).toFixed(1)},${YE(q(x)-x).toFixed(1)}`}
+ g+=`<path class="fine" d="${fine}"/><path class="tr" d="${stair}"/>`;
+ g+=`<text class="s" x="476" y="${Y(0)+4}">ideal (grey)</text><text class="s" x="476" y="${Y(0)+18}">quantised (black)</text>`;
+ g+=`<line class="ax" x1="70" y1="330" x2="470" y2="330"/><line class="grid" x1="70" y1="${YE(D/2)}" x2="470" y2="${YE(D/2)}"/><line class="grid" x1="70" y1="${YE(-D/2)}" x2="470" y2="${YE(-D/2)}"/>`;
+ g+=`<text class="s" x="64" y="${YE(D/2)+4}" text-anchor="end">+Δ/2</text><text class="s" x="64" y="${YE(-D/2)+4}" text-anchor="end">−Δ/2</text>`;
+ g+=`<path class="tr r" style="stroke-width:1.6" d="${err}"/><text class="lab r" x="476" y="334" style="stroke:var(--lane)">error</text>`;
+ g+=`<text class="s" x="470" y="388" text-anchor="end">one period of the test sine</text>`;
+ /* right: jitter at a zero crossing */
+ const X2=t=>560+t*400, Y2=v=>200-v*115, s=t=>Math.sin(2*Math.PI*(t-0.5)*0.9);
+ g+=`<text class="t" x="560" y="28">Jitter: error = slope × timing error</text>`;
+ g+=`<line class="ax" x1="560" y1="200" x2="970" y2="200"/><line class="ax" x1="560" y1="50" x2="560" y2="350"/>`;
+ let sp='';for(let i=0;i<=400;i++){const t=i/400;sp+=`${i?'L':'M'}${X2(t).toFixed(1)},${Y2(s(t)).toFixed(1)}`}
+ g+=`<path class="tr" d="${sp}"/>`;
+ const t0=0.5,t1=0.62;
+ g+=`<line class="grid" x1="${X2(t0)}" y1="${Y2(s(t0))}" x2="${X2(t0)}" y2="350"/><line class="grid" x1="${X2(t1)}" y1="${Y2(s(t1))}" x2="${X2(t1)}" y2="350"/>`;
+ g+=`<circle cx="${X2(t0)}" cy="${Y2(s(t0))}" r="5" style="fill:var(--ink)"/><circle cx="${X2(t1)}" cy="${Y2(s(t1))}" r="5" style="fill:var(--red)"/>`;
+ g+=`<line class="tr r" style="stroke-width:1.6;stroke-dasharray:5 4" x1="${X2(t1)}" y1="${Y2(s(t0))}" x2="${X2(t1)}" y2="${Y2(s(t1))}"/><line class="tr" style="stroke-width:1.2;stroke-dasharray:5 4" x1="${X2(t0)}" y1="${Y2(s(t0))}" x2="${X2(t1)}" y2="${Y2(s(t0))}"/>`;
+ g+=`<text class="lab r" x="${X2(t1)+8}" y="${(Y2(s(t0))+Y2(s(t1)))/2+4}" style="stroke:var(--lane)">error ≈ A ω δ</text>`;
+ g+=`<text class="s" x="${X2(t0)}" y="366" text-anchor="middle">ideal instant nTs</text><text class="s" x="${X2(t1)}" y="382" text-anchor="middle">nTs + δ</text>`;
+ g+=`<text class="lab" x="${(X2(t0)+X2(t1))/2}" y="${Y2(s(t0))+16}" text-anchor="middle" style="stroke:var(--lane)">δ</text>`;
+ g+=`<text class="s" x="580" y="62">slope at the zero crossing: A ω = 2π f A</text><text class="s" x="580" y="76">→ SNR ≈ −20 log10(2π f σj)</text>`;
+ AN.innerHTML=g;
+}
+
+/* ---------- measurement counts ---------- */
+const M=[['a/b) quantisation','13 N × 2 amplitudes',26,0],['c) jitter alone','3 σj × 6 frequencies',18,1],['d) 12 bits + jitter','3 σj × 4 frequencies',12,1]];
+document.getElementById('bars').innerHTML=M.map(m=>`<div class="bar"><span><b>${esc(m[0])}</b><br><span class="meta">${esc(m[1])}</span></span><div class="tk"><i class="${m[3]?'r':''}" style="width:${(m[2]/26*100).toFixed(1)}%"></i></div><span class="v">${m[2]}</span></div>`).join('')
+ +`<div class="bar"><b>Total</b><div></div><span class="v">56</span></div>`;
+
+/* ---------- table ---------- */
+const ROWS=[
+ ['a) Full scale','13: N = 4 … 16, amplitude 1 − Δ/2','Within 0.2 dB of 6.02 N + 1.76 from N = 8 on (12 bits: 73.95 dB vs. 74.00 dB). For N ≤ 5 up to 1.1 dB lower: the error is a staircase with harmonics, not uniform noise.'],
+ ['b) −20 dBFS','13: amplitude 0.1','20 dB lower than full scale within ±0.4 dB for N ≥ 7. With N = 4 the sine reaches only the codes −Δ, 0, +Δ (±1.3 dB).'],
+ ['a/b) Plot','none','Stem plot of the deviation from the rule for N = 4 … 16.'],
+ ['c) Jitter alone','18: f = 100 Hz … 20 kHz, σj = 0.1 / 1 / 4 µs','20 dB less per decade of f and of σj, as −20 log10(2π f σj) predicts. Exception 20 kHz with 4 µs: 6.16 dB measured vs. 5.97 dB, where ω σj = 0.5 rad is no longer small.'],
+ ['d) 12 bits + jitter','12: f = 100, 1000, 6500, 20000 Hz','At 6.5 kHz: 47.7 dB (ENOB 7.6), 27.8 dB (4.3), 15.8 dB (2.3). The jitter dominates; only 100 Hz with 0.1 µs keeps the full 12 bits (ENOB 11.98).'],
+ ['d) Equal noise','computed, no measurement','With σj = 1 µs the jitter noise equals the 12-bit quantisation noise at 31.8 Hz.']
+];
+document.getElementById('rows').innerHTML=ROWS.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>

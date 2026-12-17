@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet 5 reconstruction program flow</title>
+<meta name="claude:search" content="Flowchart of the Sheet 5 reconstruction exercise solution on the ESP32: a sine sampled at 25 kHz is reconstructed on a 1 MHz fine grid by zero-order hold, linear interpolation, truncated sinc and Hann-tapered sinc, and the normalised error is measured for seven frequencies; a 15 kHz tone above Nyquist comes back as a 10 kHz alias. Includes the four reconstructions of an 8 kHz sine, the two sinc kernels, NMSE bars and a stage and result table. Lecture explainer for Exercise 5.3 a and b.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lecture explainer, exact and calm
+   IDEA a datasheet timing chart: swimlanes, signal traces, a reference table
+   PICTURE four lanes: main program, quantised measurement, helpers, jittered measurement; then the two error mechanisms
+   COLOUR white / black, signal red for calls from the main program and for errors, concrete grey lanes
+   TYPE Archivo wide 800 for titles, Archivo for text
+   LAYOUT title, flowchart full width, error figure, counts + reasons, table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#ececec);--mute:light-dark(#5a5a5a,#a8a8a8);--lane:light-dark(#f1f1ee,#181818);--red:light-dark(#e4002b,#ff4d5e);--rule:light-dark(#0b0b0b,#ececec)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--red);padding-bottom:12px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(30px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;max-width:80ch}
+.meta{color:var(--mute);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:16px 0 0;padding:0;list-style:none}
+.key li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border:1.5px solid var(--ink);border-radius:3px;flex:none}
+.sw.hx{clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%);background:var(--ink)}
+.sw.dt{border-style:dashed}
+.sw.ln{height:0;border:0;border-top:2.5px dashed var(--red);border-radius:0}
+.sw.lk{height:0;border:0;border-top:1.6px solid var(--ink);border-radius:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.flow{min-width:960px;width:100%;height:auto;display:block}
+.anat{min-width:760px;width:100%;height:auto;display:block}
+svg text{font-family:Archivo,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-weight:700;font-size:12.5px}
+svg .s{font-size:11px}
+svg .lab{font-size:11px;paint-order:stroke;stroke:var(--lane);stroke-width:4px;stroke-linejoin:round}
+svg .lab.r{fill:var(--red);font-weight:600}
+svg .lane{fill:var(--lane)}
+svg .hd{font-weight:800;font-size:13.5px;font-stretch:112%}
+svg .hd2{font-size:11.5px;fill:var(--mute)}
+svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+svg .box.data{stroke-dasharray:5 3}
+svg .a{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .a.r{stroke:var(--red);stroke-width:2;stroke-dasharray:6 4}
+svg .tr{fill:none;stroke:var(--ink);stroke-width:2}
+svg .tr.r{stroke:var(--red)}
+svg .fine{fill:none;stroke:var(--mute);stroke-width:1.2}
+svg .grid{stroke:var(--mute);stroke-width:1;stroke-dasharray:2 4}
+svg .ax{stroke:var(--ink);stroke-width:1.2}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 48px;align-items:start}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 5em;gap:12px;align-items:center;font-size:14px}
+.bar .tk{height:22px;background:var(--lane);position:relative}
+.bar .tk i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .tk i.r{background:var(--red)}
+.bar b{font-weight:600}
+.bar .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}
+thead th{border-bottom:2.5px solid var(--rule);font-weight:700}
+td:first-child{font-weight:600}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:400}.bar{grid-template-columns:8em minmax(0,1fr) 4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How the Sheet 5 reconstruction sketch runs</h1>
+<p class="lead">This sketch has no circuit and no interrupts. It runs once in <code>setup()</code>. A sine is sampled at 25&nbsp;kHz, and its "continuous" original lives on a fine grid of 40 points per sampling interval (1&nbsp;MHz). At every fine-grid point the program rebuilds the value from the 600 samples in four ways and adds up the error. The fine grid is never stored: every value is computed where it is needed.</p>
+<ul class="key">
+<li><span class="sw"></span>code that runs</li>
+<li><span class="sw hx"></span>decision</li>
+<li><span class="sw dt"></span>array</li>
+<li><span class="sw ln"></span>called by the main program</li>
+<li><span class="sw lk"></span>call of a helper or branch</li>
+</ul>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<figure>
+<div class="scroll"><svg id="flow" class="flow" viewBox="0 0 1100 780" role="img" aria-label="Flowchart in four lanes: the main program builds the kernel tables, measures the error of all four methods for seven frequencies, plots the 8 kHz case and runs part b; the measurement lane walks the fine grid; the reconstruction lane computes one value with zero-order hold, linear interpolation or a sinc sum; the last lane reconstructs a 15 kHz tone and compares it with the original and the 10 kHz alias."></svg></div>
+<figcaption>The main program on the left calls the measurement for part a) and the function for part b). Both get their values from <code>reconstruct()</code> in the third lane. The numbers in the print boxes are the output of the reference solution.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--lane)"><div class="wrap">
+<h2>Four ways to fill the gaps</h2>
+<p>Between two samples the program has to invent 39 values. Zero-order hold repeats the last sample, linear interpolation draws a straight line, and the sinc methods add up all samples nearby, each weighted by the kernel. Left: an 8&nbsp;kHz sine at 25&nbsp;kHz, about 3 samples per period, as in the program's plots. Right: the two kernels the sinc sum uses.</p>
+<figure>
+<div class="scroll"><svg id="anat" class="anat" viewBox="0 0 1000 420" role="img" aria-label="Left: three rows showing the same 8 kHz sine with its samples, rebuilt by zero-order hold as a staircase, by linear interpolation as straight segments, and by the Hann-tapered sinc almost exactly. Right: the plain sinc kernel cut off at plus and minus 16 sampling periods, and the Hann-tapered kernel that falls smoothly to zero at 17."></svg></div>
+<figcaption>Grey: the original. Black: the reconstruction. The plain sinc is cut off abruptly after 16 periods, where it is still about 2&nbsp;% of its peak; this gap causes its error floor. The Hann taper brings the kernel smoothly to 0.</figcaption>
+</figure>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>How good each method is at 8 kHz</h2>
+<p>NMSE = Σe² / Σx² over the middle of the record, in dB. The longer the bar, the smaller the error. At 0 dB the error is as large as the signal.</p>
+<div class="bars" id="bars"></div>
+<p class="meta" style="margin-top:12px">Values from the reference solution at f / fs = 0.32. ZOH theory: 2(1 − sin(ωTs) / (ωTs)) gives +0.41 dB. The first and last 32 sampling intervals are left out, because the sinc sums lack terms near the record ends.</p>
+</div>
+<div>
+<h2>Why it is built this way</h2>
+<p><b>No stored fine grid.</b> 24000 fine points would be 96 KB as float. The original is a formula, so the program computes each value when it needs it and keeps only the 600 samples.</p>
+<p><b>Kernel weights in a table.</b> The position u inside an interval takes only 40 values, so the 34 weights of each position are computed once in <code>build_kernel_tables()</code>. Calling sin and cos for every term would make the run about 30 times slower, because double runs in software on the ESP32.</p>
+<p><b>All methods in one pass.</b> <code>measure_nmse_db()</code> computes the original once per fine point and the error of all four methods with it.</p>
+<p><b>Sums in float.</b> The FPU handles only float. Summing the sinc terms in float changes the Hann-sinc results by at most 0.01 dB.</p>
+<p><b>Two candidates in part b).</b> The 15 kHz samples are also the samples of a −10 kHz sine with the same phase. Comparing the reconstruction with both shows which one comes out.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What each stage produces</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Stage</th><th>Work</th><th>Result (reference solution)</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</div></section>
+
+<script>
+{
+const F=document.getElementById('flow'),AN=document.getElementById('anat');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- flowchart: four lanes 254 wide, boxes at lane+10, 222 wide ---------- */
+const LX=[12,286,560,834];
+const bx=(lane,y,h,k,l)=>({x:LX[lane]+10,y,w:222,h,k,l});
+const B=[
+ /* lane 0: main program */
+ bx(0,56,52,'',['setup(): runs once','calls run_all_measurements()']),
+ bx(0,128,52,'',['build_kernel_tables()','2 × 40 × 34 weights, once']),
+ bx(0,200,52,'',['a) For f = 500 … 12000 Hz','7 test frequencies']),
+ bx(0,272,52,'',['measure_nmse_db(f)','NMSE of all four methods']),
+ bx(0,348,52,'',['Print one row','ZOH, ZOH theory, LIN, SINC, WSINC']),
+ bx(0,424,52,'',['Sample the 8 kHz sine','600 samples']),
+ bx(0,500,66,'',['Three ASCII plots, 0.4 ms','original vs. ZOH, linear','and Hann-sinc']),
+ bx(0,590,52,'',['b) reconstruct_tone_above_nyquist()','15 kHz at fs = 25 kHz']),
+ bx(0,666,52,'',['Print "done."','loop() stays empty']),
+ /* lane 1: measure_nmse_db */
+ bx(1,56,52,'',['sample_sine(f)','x[n] = every 40th fine point']),
+ bx(1,132,52,'',['For every fine point i','1280 … 22719 (ends left out)']),
+ bx(1,208,52,'',['Original value, once','sin(2π f · i / 1 MHz + 0.7)']),
+ bx(1,284,52,'',['For each of the 4 methods','e = reconstruct(method, i) − x']),
+ bx(1,360,44,'',['Add e² and x² to the sums']),
+ bx(1,428,52,'',['Return 4 NMSE values','10 log10(Σe² / Σx²)']),
+ /* lane 2: reconstruct */
+ bx(2,56,52,'',['Interval and position','n = i / 40,  u = (i mod 40) / 40']),
+ bx(2,132,52,'hex',['Which method ?','']),
+ bx(2,208,44,'',['ZOH: x[n]','held for the whole interval']),
+ bx(2,276,52,'',['Linear: (1 − u) x[n] + u x[n+1]','the last sample is held']),
+ bx(2,352,66,'',['Sinc, plain or Hann','weights = table row (taper, i mod 40)','Σ x[k] · weight, k = n−16 … n+17']),
+ bx(2,442,44,'',['Return the value','samples outside the record = 0']),
+ bx(2,520,66,'',['build_kernel_tables()','u = pos / 40 − (term − 16)','sinc(u), or × Hann, 0 at |u| ≥ 17']),
+ bx(2,640,40,'data',['kernel_table[2][40][34]  (10.9 KB)']),
+ bx(2,688,40,'data',['samples[600]  (float)']),
+ /* lane 3: b) */
+ bx(3,56,52,'',['sample_sine(15 kHz)','fs = 25 kHz: 1.67 samples/period']),
+ bx(3,132,52,'',['For every fine point i','middle of the record']),
+ bx(3,208,52,'',['Hann-sinc value','reconstruct(HANN_SINC, i)']),
+ bx(3,284,66,'',['Compare with two candidates','original: sin(2π·15 kHz·t + 0.7)','alias: sin(−2π·10 kHz·t + 0.7)']),
+ bx(3,374,56,'hex',['Sign change ?','yes: count a zero crossing']),
+ bx(3,454,66,'',['Print b)','NMSE 3.00 dB vs. the original','−59.7 dB vs. the alias, 10000 Hz'])
+];
+const cx=l=>LX[l]+121, rx=l=>LX[l]+232, lx=l=>LX[l]+10;
+const down=(l,y1,y2,lab)=>({p:`${cx(l)},${y1} ${cx(l)},${y2}`,lab:lab?[cx(l)+8,y2-8,lab,0,'start']:null});
+const A=[
+ down(0,108,128),down(0,180,200),down(0,252,272),down(0,324,348),down(0,400,424,'after 7 rows'),down(0,476,500),down(0,566,590),down(0,642,666),
+ {p:`${rx(0)},374 ${LX[0]+240},374 ${LX[0]+240},226 ${rx(0)},226`,lab:[LX[0]+250,300,'next f',-90,'middle']},
+ /* calls of the main program */
+ {p:`${rx(0)},154 282,154 282,553 ${lx(2)},553`,r:1,lab:[407,547,'calls once',0,'middle']},
+ {p:`${rx(0)},298 276,298 276,82 ${lx(1)},82`,r:1,lab:[268,190,'calls 7×',-90,'middle']},
+ {p:`${rx(0)},520 552,520 552,70 ${lx(2)},70`,r:1,lab:[407,514,'plots call reconstruct()',0,'middle']},
+ {p:`${rx(0)},616 822,616 822,82 ${lx(3)},82`,r:1,lab:[550,610,'calls once',0,'middle']},
+ /* lane 1 */
+ down(1,108,132),down(1,184,208),down(1,260,284),down(1,336,360),down(1,404,428,'after the last i'),
+ {p:`${rx(1)},382 ${LX[1]+240},382 ${LX[1]+240},158 ${rx(1)},158`,lab:[LX[1]+250,270,'next i',-90,'middle']},
+ {p:`${rx(1)},310 546,310 546,90 ${lx(2)},90`},
+ /* lane 2: branches */
+ down(2,108,132),down(2,184,208,'ZOH'),
+ {p:`${lx(2)},158 ${LX[2]+4},158 ${LX[2]+4},302 ${lx(2)},302`,lab:[LX[2]+16,268,'LIN',0,'start']},
+ {p:`${LX[2]+4},302 ${LX[2]+4},385 ${lx(2)},385`,lab:[LX[2]+16,344,'SINC, WSINC',0,'start']},
+ {p:`${rx(2)},230 ${LX[2]+240},230 ${LX[2]+240},464 ${rx(2)},464`},
+ {p:`${rx(2)},302 ${LX[2]+240},302`,n:1},{p:`${rx(2)},385 ${LX[2]+240},385`,n:1},
+ down(2,586,640,'fills'),
+ /* lane 3 */
+ down(3,108,132),down(3,184,208),down(3,260,284),down(3,350,374),down(3,430,454,'after the last i'),
+ {p:`${rx(3)},402 ${LX[3]+240},402 ${LX[3]+240},158 ${rx(3)},158`,lab:[LX[3]+250,280,'next i',-90,'middle']},
+ {p:`${lx(3)},234 828,234 828,96 ${rx(2)},96`}
+];
+const box=b=>{
+ const l=b.l.filter(Boolean);
+ const sh=b.k==='hex'?`<polygon class="box" points="${b.x+12},${b.y} ${b.x+b.w-12},${b.y} ${b.x+b.w},${b.y+b.h/2} ${b.x+b.w-12},${b.y+b.h} ${b.x+12},${b.y+b.h} ${b.x},${b.y+b.h/2}"/>`
+  :`<rect class="box ${b.k}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>`;
+ const one=l.length===1,y0=b.y+(b.h-l.length*15)/2+11;
+ return sh+l.map((t,i)=>`<text class="${i||(one&&b.k==='data')?'s':'t'}" x="${b.x+b.w/2}" y="${y0+i*15}" text-anchor="middle">${esc(t)}</text>`).join('');
+};
+const arrow=a=>{
+ let s=`<polyline class="a${a.r?' r':''}" points="${a.p}"${a.n?'':` marker-end="url(#${a.r?'mr':'mk'})"`}/>`;
+ if(a.lab){const[x,y,t,rot,anc]=a.lab;s+=`<text class="lab${a.r?' r':''}" x="${x}" y="${y}" text-anchor="${anc||'start'}"${rot?` transform="rotate(${rot} ${x} ${y})"`:''}>${esc(t)}</text>`}
+ return s;
+};
+const defs=`<defs><marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/></marker><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--red)"/></marker></defs>`;
+const HD=[['Main program','run_all_measurements()'],['a) Error of all methods','measure_nmse_db(f)'],['One reconstructed value','reconstruct(method, i)'],['b) Tone above Nyquist','reconstruct_tone_above_nyquist()']];
+F.innerHTML=defs+LX.map((x,i)=>`<rect class="lane" x="${x}" y="8" width="254" height="764" rx="6"/><text class="hd" x="${x+12}" y="28">${esc(HD[i][0])}</text><text class="hd2" x="${x+12}" y="44">${esc(HD[i][1])}</text>`).join('')
+ +A.map(arrow).join('')+B.map(box).join('');
+
+/* ---------- reconstructions and kernels ---------- */
+{
+ const K=16,f=8000,fs=25000,N=60;
+ const x=n=>Math.sin(2*Math.PI*f*n/fs+0.7);
+ const sinc=u=>Math.abs(u)<1e-12?1:Math.sin(Math.PI*u)/(Math.PI*u);
+ const hann=u=>Math.abs(u)>=K+1?0:sinc(u)*(0.5+0.5*Math.cos(Math.PI*u/(K+1)));
+ const rec={
+  ZOH:t=>x(Math.floor(t)),
+  'linear':t=>{const n=Math.floor(t),u=t-n;return (1-u)*x(n)+u*x(n+1)},
+  'Hann-sinc':t=>{const n=Math.floor(t);let s=0;for(let k=n-K;k<=n+K+1;k++)s+=x(k)*hann(t-k);return s}
+ };
+ const T0=30,NS=8;           /* samples 30 .. 38 */
+ const X=t=>110+(t-T0)*(360/NS);
+ let g='';
+ Object.entries(rec).forEach(([name,fn],r)=>{
+  const y0=78+r*125,A=42,Y=v=>y0-v*A;
+  g+=`<text class="t" x="100" y="${y0+4}" text-anchor="end">${esc(name)}</text>`;
+  g+=`<line class="grid" x1="${X(T0)}" y1="${y0}" x2="${X(T0+NS)}" y2="${y0}"/>`;
+  let o='',p='';
+  for(let i=0;i<=NS*40;i++){const t=T0+i/40;o+=`${i?'L':'M'}${X(t).toFixed(1)},${Y(x(t)).toFixed(1)}`;p+=`${i?'L':'M'}${X(t).toFixed(1)},${Y(fn(Math.min(t,T0+NS-1e-9))).toFixed(1)}`}
+  g+=`<path class="fine" d="${o}"/><path class="tr" style="stroke-width:1.6" d="${p}"/>`;
+  for(let n=T0;n<=T0+NS;n++)g+=`<circle cx="${X(n)}" cy="${Y(x(n))}" r="3.6" style="fill:var(--red)"/>`;
+ });
+ g+=`<text class="s" x="${X(T0)}" y="408">8 sampling intervals = 0.32 ms; red dots: the samples</text>`;
+ /* kernels: full view on top, tails 10x magnified below */
+ const KX=u=>560+(u+20)*(400/40);
+ g+=`<text class="t" x="560" y="28">The sinc kernels, u in sampling periods</text>`;
+ const plain=u=>Math.abs(u)<=K+1e-9?sinc(u):0;
+ const panel=(Y,u0,u1,X,step)=>{let pl='',hn='';for(let u=u0;u<=u1+1e-9;u+=step){pl+=`${pl?'L':'M'}${X(u).toFixed(1)},${Y(plain(u)).toFixed(1)}`;hn+=`${hn?'L':'M'}${X(u).toFixed(1)},${Y(hann(u)).toFixed(1)}`}return `<path class="tr" style="stroke-width:1.3" d="${pl}"/><path class="tr r" style="stroke-width:1.6" d="${hn}"/>`};
+ const KY=v=>190-v*120;
+ g+=`<line class="ax" x1="${KX(-20)}" y1="${KY(0)}" x2="${KX(20)}" y2="${KY(0)}"/>`;
+ [-16,-8,0,8,16].forEach(u=>g+=`<line class="grid" x1="${KX(u)}" y1="${KY(1)}" x2="${KX(u)}" y2="${KY(0)+6}"/><text class="s" x="${KX(u)}" y="${KY(0)+40}" text-anchor="middle">${u}</text>`);
+ g+=panel(KY,-20,20,KX,1/40);
+ g+=`<text class="s" x="${KX(2)}" y="${KY(1)+4}">1 at u = 0, 0 at every other integer</text>`;
+ g+=`<rect x="${KX(8)}" y="${KY(0)-8}" width="${KX(20)-KX(8)}" height="16" style="fill:none;stroke:var(--mute);stroke-width:1"/>`;
+ /* zoom: u = 8 .. 20, values x10 */
+ const ZX=u=>660+(u-8)*25, ZY=v=>330-v*10*110;
+ g+=`<line class="grid" x1="${KX(8)}" y1="${KY(0)+8}" x2="660" y2="262"/><line class="grid" x1="${KX(20)}" y1="${KY(0)+8}" x2="960" y2="262"/>`;
+ g+=`<line class="ax" x1="660" y1="${ZY(0)}" x2="960" y2="${ZY(0)}"/>`;
+ [8,12,16,17,20].forEach(u=>g+=`<line class="grid" x1="${ZX(u)}" y1="270" x2="${ZX(u)}" y2="${ZY(0)+40}"/><text class="s" x="${ZX(u)}" y="${ZY(0)+54}" text-anchor="middle">${u}</text>`);
+ g+=panel(ZY,8,20,ZX,1/80);
+ g+=`<text class="s" x="560" y="290">tails, 10× higher:</text><text class="s" x="560" y="304">black jumps to 0</text><text class="s" x="560" y="318">after u = 16,</text><text class="lab r" x="560" y="334" style="stroke:var(--lane)">red fades to 0</text><text class="lab r" x="560" y="348" style="stroke:var(--lane)">at u = 17</text>`;
+ AN.innerHTML=g;
+}
+
+/* ---------- NMSE bars at 8 kHz ---------- */
+const M=[['ZOH','+0.27 dB',-0.27,0],['linear','−9.43 dB',9.43,0],['plain sinc','−32.66 dB',32.66,0],['Hann-sinc','−70.23 dB',70.23,1]];
+document.getElementById('bars').innerHTML=M.map(m=>`<div class="bar"><b>${esc(m[0])}</b><div class="tk"><i class="${m[3]?'r':''}" style="width:${Math.max(0.6,m[2]/70.23*100).toFixed(1)}%"></i></div><span class="v">${esc(m[1])}</span></div>`).join('');
+
+/* ---------- table ---------- */
+const ROWS=[
+ ['Kernel tables','2 tapers × 40 positions × 34 terms, once','10.9 KB of float weights; every sinc value later is one table read.'],
+ ['a) ZOH','7 frequencies, 21440 fine points each','−22.98 dB at 500 Hz up to +2.76 dB at 12 kHz; within 0.2 dB of 2(1 − sin(ωTs)/(ωTs)).'],
+ ['a) Linear','same pass','About 12 dB better per octave lower in frequency (−56.83 dB at 500 Hz), but only −3.38 dB near fs/2.'],
+ ['a) Plain sinc','same pass, 34 terms per point','An error floor of −28 to −48 dB at every frequency: the cut-off kernel leaves out a noticeable part.'],
+ ['a) Hann-sinc','same pass, 34 terms per point','−97 to −101 dB at low frequencies, −70.23 dB at 8 kHz, −11.36 dB at 0.48 fs: close to Nyquist the kernel would have to be longer.'],
+ ['a) Plots','8 kHz, 10 sampling intervals','ZOH staircase, linear segments, Hann-sinc on top of the original.'],
+ ['b) 15 kHz tone','Hann-sinc over the middle of the record','Zero crossings give 10000 Hz. NMSE 3.00 dB against the 15 kHz original, −59.7 dB against sin(−2π·10 kHz·t + 0.7) = −sin(2π·10 kHz·t − 0.7): a perfect reconstruction of the wrong signal.']
+];
+document.getElementById('rows').innerHTML=ROWS.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>

@@ -26,17 +26,19 @@ git clone git@github-dsp2026:mopfeil/DSP_2026.git
 | `exercises/dspex.sty` | layout + macros (`exercise`, `solution`, `\Wokwi`, `\JSLinux`, ...) |
 | `exercises/Makefile` | `make` -> `exercises/pdf/SheetNN.pdf` and `SheetNN_solutions.pdf`; `make book` |
 | `exercises/AUTHORING.md` | conventions for writing/extending sheets |
+| `exercises/solutions/sheetNN/` | released solutions for the students (Sheets 01-03 so far): solution PDF + solution code; copies made by `tools/release_solutions.sh` |
 | `code/common/` | `engine_signals.h` (virtual engine), `asciiplot.h`, `csvio.h` |
 | `code/jslinux/sheetNN/` | student templates (C, with TODOs) for JSLinux |
 | `code/bonus/jslinux/sheetNN/` | optional JSLinux bonus exercises of the Wokwi-only lab days (sheets 00-01) |
 | `code/wokwi/sheetNN_*/` | student Wokwi projects (`sketch.ino`, `diagram.json`, ...) |
 | `code/wokwi/chips/` | Wokwi custom chips `engine-sim` and `lambda-probe` (generated) |
 | `code/wokwi_vscode/` | the Wokwi projects as PlatformIO projects for **Wokwi for VS Code**, prebuilt chips, tutorial (`README.md`) |
-| `code/solutions/` | reference solutions (do not hand out) |
+| `code/solutions/` | reference solutions, master copies (released sheets are copied to `exercises/solutions/`) |
 | `slides/convolution/Faltung_LTI.html` | interactive companion page to Sheet 3 (German): impulse response, Fourier, convolution, measuring h; published at <https://claude.ai/artifact/EAoZ2MJx2TeUcwUd38kTHN> |
 | `slides/convolution/Convolution_LTI.html` | English version of the same page; published at <https://claude.ai/artifact/3ADB58EpkjEtfCXQhFWDUo> |
 | `slides/sheet04/deck/` | Sheet 4 slide deck (sampling, Uno/ESP32 ADCs, quantisation, jitter, programming concepts): source files of the Slides artifact <https://claude.ai/artifact/QU4LEXx3iyvai6WqZudcAj>; `gen.py` regenerates `project/slides/` |
 | `slides/sampling/Sampling_Explorer.html` | interactive companion page to Sheet 4: analog vs digital frequency, two-tone aliasing, anti-aliasing filter, quantisation and jitter; published at <https://claude.ai/artifact/FJiyMxxdDxBYvA3VmbRJsC> |
+| `tools/release_solutions.sh` | `tools/release_solutions.sh 01 02 03` copies solution PDF + code of the released sheets to `exercises/solutions/` |
 | `tools/make_chips.sh` | regenerates the chips after changing `engine_signals.h` |
 | `tools/wokwi_mock/` | PC stand-in for the Wokwi chip API to test chips with gcc |
 
