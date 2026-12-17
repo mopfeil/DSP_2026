@@ -4,6 +4,8 @@
 \begin{itemize}
   \item Use the operator view $y=S\{x\}$ and decide for a given system whether it
     is static or dynamic (memory), causal, linear and time-invariant.
+  \item Compute energy and power of signals, use even/odd symmetry, and decide
+    whether a system is BIBO stable.
   \item Understand how a two-point lambda controller with integrator works,
     why it produces a limit cycle, and predict its period from the loop dead
     time.
@@ -442,10 +444,242 @@ at $q^*=1+a$, without knowing $a$. This is the purpose of the lambda loop
 \end{enumerate}
 \end{solution}
 
+%-------------------------------------------------------------------------
+\begin{exercise}{Energy, power, symmetry and stability}{\Paper}
+Lecture~2 attaches numbers to signals and one more property to systems.
+For a (real or complex) signal $x(t)$
+\[
+E=\int_{-\infty}^{\infty}|x(t)|^2\dd t,\qquad
+P=\lim_{T\to\infty}\frac1T\int_{-T/2}^{T/2}|x(t)|^2\dd t .
+\]
+$x$ is an \emph{energy signal} if $0<E<\infty$ (then $P=0$) and a
+\emph{power signal} if $0<P<\infty$ (then $E=\infty$). Signals are made
+dimensionless with a reference value, $x=u/u_0$; then $|x|^2$ is the power
+that $u$ would deliver into a resistor $R$, in units of $u_0^2/R$.
+A function is \emph{even} if $f(-t)=f(t)$ and \emph{odd} if $f(-t)=-f(t)$.
+A system is \emph{BIBO stable} (bounded input, bounded output) if every input
+with $|x(t)|\le M<\infty$ for all $t$ gives an output with $|y(t)|\le M'<\infty$
+for all $t$.
+\begin{tasks}
+  \item \emph{Periodic signals.} Show that every periodic signal
+    $x(t)=x(t+t_0)$ has the power $P=E_0/t_0$ with
+    $E_0=\int_0^{t_0}|x(t)|^2\dd t$. Take the limit over \emph{all} $T$, not
+    only over $T=n\,t_0$. Apply the result to a PWM signal with amplitude $A$
+    and duty cycle $d$, to the cam signal and to the 60-2 crank signal
+    (both normalised to the HIGH level, $x\in\{0,1\}$). Compare with the RMS
+    values of the Sheet~1 bonus. A 5\,V Hall sensor drives the cam signal into
+    a \SI{1}{k\ohm} load: what is the mean power in watts?
+  \item \emph{Energy or power signal?} Classify and compute $E$ or $P$ ($\tau>0$):
+    \begin{enumerate}[label=(\roman*),itemsep=0pt]
+      \item $x(t)=\e^{-t/\tau}$ for $t\ge0$, $0$ for $t<0$;
+      \item $x(t)=1$ for $t<0$, $\e^{-t/\tau}$ for $t\ge0$;
+      \item $i(t)=i_0\,\e^{-\delta t}\cos(\omega t+\varphi)$ for \emph{all} $t$,
+        $\delta>0$;
+      \item the knock burst of the virtual engine with one mode,
+        $x(t)=A\,\e^{-t/\tau}\sin(\omega t+\varphi)$ for $t\ge0$, $0$ before.
+        Compute $E$ exactly and show that $E\approx A^2\tau/4$ for
+        $\omega\tau\gg1$. Evaluate the relative error of this approximation for
+        $f=\SI{6.5}{kHz}$, $\tau=\SI{0.8}{ms}$.
+    \end{enumerate}
+    Estimate the energy of a burst of the full model (second mode
+    $0.5\,A\sin(2\pi\cdot\SI{10.5}{kHz}\,t+\dots)$, same $\tau$) for
+    $A=\SI{1}{V}$, and the mean power and RMS value of the knock signal at
+    \SI{3000}{rpm} if every combustion knocks with this amplitude.
+  \item \emph{Symmetry.} Show that $\int_{-a}^{a}f\dd t=2\int_0^a f\dd t$ for
+    even and $=0$ for odd $f$. Write any $x(t)$ as the sum of an even part
+    $x_e$ and an odd part $x_o$, and show that for real $x$
+    $E=E_e+E_o$. Check this for signal (i) of b). Why do the definitions of
+    $E$ and $P$ use $|x|^2$ and not $x$ or $x^2$? (Consider $\sin(\omega t)$ and
+    $\jj\sin(\omega t)$.) Finally, show that an even $t_0$-periodic signal has
+    $b_n=0$ in its Fourier series (Lecture~4). Shift the cam signal in time so that it
+    becomes even.
+  \item \emph{BIBO stability.} Prove stability (give $M'$) or disprove it with
+    one bounded input whose output is unbounded:
+    \begin{center}
+    \small
+    \begin{tabular}{@{}lll@{}}
+    B1: $y(t)=x(t)\cos(\omega_0t)$ & B2: $y(t)=\sin(\omega_0t)$ and $y(t)=\e^{-\cos(\omega_0t)}$ & B3: $y(t)=x(t)\,\e^{-|t|/\tau}$ \\
+    B4: $y(t)=\frac{\dd}{\dd t}x(t)$ & B5: $y(t)=\int_{-\infty}^{t}x(\tau)\dd\tau$ (S7) & B6: $y[n]=n\,x[n]$ (S8) \\
+    B7: $n_k=1/T_k$ (S11) & \multicolumn{2}{@{}l@{}}{B8: $y[n]=a\,y[n-1]+(1-a)\,x[n]$, $y[-1]=0$, for $0<a<1$ and $a=1.05$}
+    \end{tabular}
+    \end{center}
+    For B7, what does an ECU have to do so that its speed computation becomes
+    BIBO stable?
+\end{tasks}
+\end{exercise}
+
+\begin{solution}
+\textbf{a) Periodic signals.} \emph{Method:} split the integration interval
+into whole periods plus a remainder and squeeze the limit.
+
+For an arbitrary $T$ write $T=n\,t_0+r$ with an integer $n$ and
+$0\le r<t_0$. The interval $[-T/2,T/2]$ contains at least $n$ and at most
+$n+1$ whole periods. Every period contributes the same energy $E_0$ (shift
+the integration variable by a multiple of $t_0$). Because $|x|^2\ge0$,
+\[
+\frac{n\,E_0}{n\,t_0+r}\;\le\;\frac1T\int_{-T/2}^{T/2}|x|^2\dd t\;\le\;
+\frac{(n+1)\,E_0}{n\,t_0} .
+\]
+For $T\to\infty$, i.e.\ $n\to\infty$, both bounds tend to $E_0/t_0$, so
+$P=E_0/t_0$. The lecture's choice $T=n\,t_0$ gives the same value; the bounds
+show that the limit does not depend on this choice. A periodic signal with
+$E_0>0$ is therefore always a power signal.
+
+\emph{PWM:} $|x|^2=A^2$ during $d\,t_0$ and $0$ otherwise, so
+$E_0=A^2d\,t_0$ and $P=d\,A^2$, $x_{\text{rms}}=\sqrt P=A\sqrt d$.
+\begin{itemize}[itemsep=1pt]
+  \item Cam: HIGH for $180^\circ$ of $720^\circ$, $d=0.25$, $P=0.25$,
+    RMS $=0.5$.
+  \item 60-2 crank: 58 teeth with $3^\circ$ HIGH per $360^\circ$,
+    $d=174/360=0.483$, $P=0.483$, RMS $=0.695$.
+\end{itemize}
+Both agree with the RMS values measured in the Sheet~1 bonus. The power does not depend on the
+engine speed, because only the duty cycle enters.
+
+\emph{Physical units:} the normalised power is in units of $u_0^2/R$. With
+$u_0=\SI{5}{V}$ and $R=\SI{1}{k\ohm}$:
+$P=0.25\cdot(\SI{5}{V})^2/\SI{1}{k\ohm}=\SI{6.25}{mW}$.
+
+\textbf{b) Energy or power signal?} \emph{Method:} compute $E$ first. If it is
+finite, the signal is an energy signal and $P=0$. If it is infinite, compute
+$P$.
+\begin{enumerate}[label=(\roman*),itemsep=1pt]
+  \item $E=\int_0^\infty\e^{-2t/\tau}\dd t=\tau/2$: energy signal, $P=0$.
+  \item The constant part for $t<0$ makes $E=\infty$. For $T>0$:
+    $\frac1T\bigl[\int_{-T/2}^0 1\dd t+\int_0^{T/2}\e^{-2t/\tau}\dd t\bigr]
+    =\frac1T\bigl[\frac T2+\frac\tau2(1-\e^{-T/\tau})\bigr]\to\frac12$:
+    power signal with $P=1/2$. The decaying half adds a finite energy,
+    which is negligible in the long-time average.
+  \item For $t\to-\infty$ the envelope $i_0\e^{-\delta t}$ grows without bound.
+    The integrand does not decay, and the mean over $[-T/2,T/2]$ contains
+    $\e^{\delta T}/T\to\infty$. Hence $E=\infty$ \emph{and} $P=\infty$: the
+    signal is \emph{neither} an energy nor a power signal. Only the causal
+    version (current switched on at $t=0$) is physically meaningful. It is
+    an energy signal, as (iv) shows.
+  \item With $\sin^2\alpha=\frac12(1-\cos2\alpha)$ and $\delta=1/\tau$:
+    \[
+    E=\frac{A^2}{2}\int_0^\infty\e^{-2\delta t}\dd t
+     -\frac{A^2}{2}\,\mathrm{Re}\!\int_0^\infty
+       \e^{(-2\delta+2\jj\omega)t+2\jj\varphi}\dd t
+     =\frac{A^2\tau}{4}
+     -\frac{A^2\,(\delta\cos2\varphi-\omega\sin2\varphi)}{4(\delta^2+\omega^2)} .
+    \]
+    The magnitude of the second term is at most $A^2/(4\sqrt{\delta^2+\omega^2})$.
+    Its ratio to the first term is therefore at most
+    $1/\sqrt{1+(\omega\tau)^2}$. With $\omega\tau=2\pi\cdot6500\cdot0.8\cdot10^{-3}=32.7$
+    the error of $E\approx A^2\tau/4$ is at most \SI{3.1}{\%}, depending on
+    the phase $\varphi$. \emph{Interpretation:} over many oscillations
+    $\sin^2$ averages to $\frac12$, and the envelope $\e^{-2t/\tau}$ has
+    energy $\tau/2$.
+\end{enumerate}
+\emph{Full model:} the two modes have different frequencies, so their cross
+term averages out in the same way. Hence
+$E\approx(1+0.5^2)A^2\tau/4=\frac{5}{16}A^2\tau=\SI{0.25}{V^2ms}$ for
+$A=\SI{1}{V}$. A numerical integration of the model gives
+\SIrange{0.22}{0.26}{V^2ms}, depending on the random phase: the cross
+term is small, but not zero, because both modes start together and decay
+within a few hundred oscillations.
+
+At \SI{3000}{rpm} a combustion occurs every \SI{10}{ms}. A burst train that
+repeats every \SI{10}{ms} is a power signal with
+$P=E/\SI{10}{ms}=\SI{0.025}{V^2}$ and RMS $=\SI{0.16}{V}$. A single burst is an
+energy signal; the train is a power signal. This is the starting point of
+the energy-based knock feature (Sheet~12). It integrates $|x|^2$ in a
+crank-angle window and is proportional to $A^2\tau$.
+
+\textbf{c) Symmetry.} \emph{Integrals:} substitute $t\to-t$ in the left half:
+$\int_{-a}^0f(t)\dd t=\int_0^af(-t)\dd t$. That is $+\int_0^af\dd t$ for even
+and $-\int_0^af\dd t$ for odd $f$. Adding the right half gives
+$2\int_0^af\dd t$, resp.\ $0$. For $a\to\infty$ this holds if the integral
+exists.
+
+\emph{Decomposition:}
+$x_e(t)=\frac12[x(t)+x(-t)]$ and $x_o(t)=\frac12[x(t)-x(-t)]$ are even
+resp.\ odd, and their sum is $x$. For real $x$,
+$x^2=x_e^2+2x_ex_o+x_o^2$. The cross term $x_ex_o$ is odd (even times odd), so
+its integral over the whole time axis vanishes, and $E=E_e+E_o$.
+
+\emph{Check with (i):} $x_e=\frac12\e^{-|t|/\tau}$,
+$x_o=\frac12\operatorname{sgn}(t)\,\e^{-|t|/\tau}$. Then
+$E_e=E_o=2\int_0^\infty\frac14\e^{-2t/\tau}\dd t=\tau/4$, and
+$E_e+E_o=\tau/2=E$. \checkmark
+
+\emph{Why $|x|^2$:} $\sin(\omega t)$ is odd, so its integral over any
+symmetric interval is zero, although the signal clearly delivers power. The
+mean of $x$ measures only the DC part. $x^2$ is even and non-negative for real
+signals, but for $x=\jj\sin(\omega t)$ it gives $x^2=-\sin^2(\omega t)\le0$, a
+negative energy. Only $|x|^2=x\,x^*\ge0$ works for all signals and equals the
+physical $u^2/R$ resp.\ $Ri^2$.
+
+\emph{Fourier series:}
+$b_n=\frac{2}{t_0}\int_{-t_0/2}^{t_0/2}x(t)\sin(2\pi nt/t_0)\dd t$. If $x$ is
+even, the integrand is even times odd, i.e.\ odd, so $b_n=0$. Only cosine
+terms remain; likewise $a_n=0$ for odd $x$. The cam signal is HIGH for
+$0\dots180^\circ$. Shifted by $90^\circ$ it is HIGH for
+$-90^\circ\dots90^\circ$, symmetric about $\theta=0$, and therefore even. A shift
+only changes the phases of the coefficients (Sheet~6), never their
+magnitudes.
+
+\textbf{d) BIBO stability.} \emph{Method:} assume $|x|\le M$ and try to bound
+$|y|$ by a constant. If a single bounded input makes $y$ grow without bound,
+the system is unstable.
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+system & stable? & argument \\\midrule
+B1 & yes & $|y|=|x|\,|\cos\omega_0t|\le M$, $M'=M$ \\
+B2 & yes & $|y|\le1$ resp.\ $\le\e$ for \emph{every} input \\
+B3 & yes & $\e^{-|t|/\tau}\le1\Rightarrow M'=M$ (with $\e^{+|t|/\tau}$: unstable, $x=1$) \\
+B4 & no & $x=\sin\bigl((t/t_1)^2\bigr)$, $|x|\le1$, gives $y=\frac{2t}{t_1^2}\cos\bigl((t/t_1)^2\bigr)$ \\
+B5 & no & step $x=u(t)$ gives the ramp $y=t\,u(t)$ \\
+B6 & no & $x[n]=1$ gives $y[n]=n$ \\
+B7 & no & $T_k\in(0,M]$ is bounded, but $1/T_k\to\infty$ for $T_k\to0$ \\
+B8 & $0<a<1$: yes & $|y[n]|\le(1-a)M\sum_{k\ge0}a^k=M$, $M'=M$ \\
+   & $a=1.05$: no & $x=1$ gives $y[n]=-(1.05^{\,n+1}-1)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\emph{Remarks.}
+\begin{itemize}[itemsep=1pt]
+  \item \emph{B2:} systems that ignore their input are trivially stable.
+    BIBO says nothing about whether a system is useful.
+  \item \emph{B4:} the differentiator is the tricky case. Each sine
+    $\sin(\Omega t)$ alone gives a bounded output of amplitude $\Omega$, but no
+    \emph{common} bound $M'$ exists for all inputs with $|x|\le1$. The chirp
+    above makes this explicit in one signal. In practice this means that
+    differentiation amplifies high-frequency noise. This is why the speed
+    from period differences (Sheet~3) has to be smoothed.
+  \item \emph{B5:} the integrator is not BIBO stable. It is only
+    \emph{marginally} stable (pole at $s=0$, Sheet~7), and integrating any
+    DC offset drives it to infinity. The lambda controller of
+    Exercise~2.2 limits $q$ to $0.5\dots1.5$ for exactly this reason
+    (anti-windup).
+  \item \emph{B8:} unrolling the recursion gives
+    $y[n]=(1-a)\sum_{k=0}^{n}a^k\,x[n-k]$. The geometric series bounds it.
+    The exponential smoother never overshoots its input range. For $a=1.05$
+    the term $a^k$ grows, and a constant input produces an exponentially
+    growing output: $(1-a)=-0.05$ and
+    $\sum_{k=0}^n1.05^k=(1.05^{n+1}-1)/0.05$.
+\end{itemize}
+\emph{B7 in the ECU:} the hazard is real. A spurious edge from ignition
+interference produces a tiny $T_k$ and a huge speed value. The ECU makes the
+system stable with a plausibility limit. It ignores edges closer than
+$T_{\min}$, or it clamps $T_k\ge T_{\min}$. At \SI{7000}{rpm} a tooth lasts
+$1/n=\SI{143}{\micro s}$, so e.g.\ $T_{\min}=\SI{100}{\micro s}$ gives
+$|n_k|\le\SI{10000}{rpm}$.
+
+\emph{Outlook:} for LTI systems stability can be read from the impulse response
+alone: $\sum_n|h[n]|<\infty$ (resp.\ $\int|h|\dd t<\infty$) is necessary and
+sufficient. This is the reason for the condition $|a|<1$ in B8, and it becomes the
+pole criterion in Sheets~7 and~9.
+\end{solution}
+
 \begin{deliverables}
 2.1: property table, proofs. 2.2: sketch, plot of
 $\lambda$ and $U$ over \SI{5}{s}, period over $T_d$ (table + plot), results of
-c) and d). Bonus 2.B1 (optional): test program, property table with
+c) and d). 2.3: derivations, classification with $E$ or $P$, knock-burst
+numbers, BIBO table with $M'$ or counterexample. Bonus 2.B1 (optional): test program, property table with
 numerical evidence, $h[n]$ of the LTI systems. Bonus 2.B2 (optional): program,
 values of $\tau$, response times, prediction formula and comparison table.
 \end{deliverables}
