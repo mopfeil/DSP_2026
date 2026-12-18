@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Butterworth filter stepper</title>
+<meta name="claude:search" content="Interactive step-by-step simulation of a 2nd-order Butterworth low-pass as coded in C: first the initialisation, where three Runge-Kutta (RK4) test runs give the step matrix A and vector B, then the filter output computed sample by sample with every equation shown in numbers, then in jumps of 10, 100 or 1000 steps. Four live plots show the input signal in its window, its spectrum, the output as it is generated and the output spectrum.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&display=swap">
+<style>
+/* Same palette and type as the Sampling Explorer (slides/sampling). */
+:root {
+  --bg: #FBFCFE; --surface: #EEF2F7; --ink: #1B2A41; --muted: #5B6575; --line: #CDD4DF;
+  --ghost: #B9C2CF; --accent: #D9701A; --teal: #23897D; --violet: #7B5EA7; --red: #C1503A;
+  --btn: #1B2A41; --btn-fg: #FFFFFF;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-math: "STIX Two Text", "Cambria Math", "Times New Roman", serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Consolas", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1622; --surface: #172235; --ink: #E4EAF3; --muted: #9AA6B8; --line: #2C3A52;
+    --ghost: #46577A; --accent: #F0913A; --teal: #43C2B1; --violet: #A88FD8; --red: #E57D65;
+    --btn: #E4EAF3; --btn-fg: #0E1622; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1622; --surface: #172235; --ink: #E4EAF3; --muted: #9AA6B8; --line: #2C3A52;
+  --ghost: #46577A; --accent: #F0913A; --teal: #43C2B1; --violet: #A88FD8; --red: #E57D65;
+  --btn: #E4EAF3; --btn-fg: #0E1622; color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--f-body); overflow-x: clip;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-bottom: 48px;
+}
+.wrap { max-width: 1240px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 4.4vw, 3rem); font-weight: 700; }
+h2 { font-size: 1.4rem; font-weight: 700; }
+h3 { font-size: 1rem; font-weight: 700; }
+p { margin: 0; max-width: 68ch; }
+.m { font-family: var(--f-math); font-size: 1.1em; white-space: nowrap; }
+.note { color: var(--muted); font-size: 0.9rem; }
+header { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px 32px; align-items: end; padding-block: 32px 18px; }
+header .lead { color: var(--muted); margin-top: 10px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.controls label { display: grid; gap: 2px; font-size: 0.85rem; color: var(--muted); }
+select, input[type=number] { font: 16px var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 44px; }
+input[type=number] { width: 7.5em; }
+button { font: 600 0.95rem var(--f-body); border: 0; border-radius: 999px; padding: 10px 18px; min-height: 44px; cursor: pointer; background: var(--btn); color: var(--btn-fg); }
+button.ghost { background: var(--surface); color: var(--ink); }
+button.go { background: var(--accent); color: #fff; }
+button:disabled { opacity: 0.35; cursor: default; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr); gap: 24px; align-items: start; }
+.plots { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.plot { background: var(--surface); border-radius: 12px; padding: 10px 12px 8px; display: grid; gap: 4px; }
+.plot .hd { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.plot .hd span { font-size: 0.82rem; color: var(--muted); }
+.plot canvas { width: 100%; height: 210px; display: block; }
+.zoom { display: flex; gap: 6px; align-items: center; font-size: 0.85rem; color: var(--muted); grid-column: 1 / -1; flex-wrap: wrap; }
+.zoom button { padding: 6px 14px; min-height: 36px; font-weight: 500; font-size: 0.85rem; }
+.zoom button[aria-pressed="true"] { background: var(--btn); color: var(--btn-fg); }
+.zoom button[aria-pressed="false"] { background: var(--surface); color: var(--ink); }
+
+.panel { display: grid; gap: 14px; position: sticky; top: 12px; }
+.stage { background: var(--surface); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; }
+.stage .tag { font-size: 0.85rem; font-weight: 600; color: var(--accent); }
+.eq { font-family: var(--f-math); font-size: 1.06rem; line-height: 1.45; display: grid; gap: 6px; overflow-x: auto; }
+.eq div { white-space: nowrap; }
+.eq .num { color: var(--muted); padding-left: 1.2em; }
+.eq .res { color: var(--teal); font-weight: 500; padding-left: 1.2em; }
+.eq hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.lock { font-size: 0.85rem; color: var(--muted); }
+
+.mat { background: var(--ink); color: var(--bg); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; }
+.mat h3 { font-size: 0.95rem; }
+.mrow { display: flex; align-items: center; gap: 8px; font-family: var(--f-math); font-size: 1.02rem; flex-wrap: wrap; }
+.br { display: grid; gap: 2px 12px; padding: 4px 8px; border-left: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 6px; font-family: var(--f-mono); font-size: 0.82rem; text-align: right; }
+.br.c2 { grid-template-columns: auto auto; }
+.br span.new { color: var(--accent); }
+.mat .chk { font-size: 0.85rem; opacity: 0.8; font-family: var(--f-body); }
+
+section.more { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+section.more div { display: grid; gap: 6px; align-content: start; }
+code { font-family: var(--f-mono); font-size: 0.88em; overflow-wrap: anywhere; }
+
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } .panel { position: static; } }
+@media (max-width: 700px) { header { grid-template-columns: minmax(0, 1fr); } .plots { grid-template-columns: minmax(0, 1fr); } section.more { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Butterworth filter, step by step</h1>
+    <p class="lead">The 2nd-order low-pass of Sheet 5 as the C code runs it: first the design (three RK4 test runs give the step matrix <span class="m">A</span> and vector <span class="m">B</span>), then one output value per microsecond, <span class="m">(p, v) ← A·(p, v) + B·x</span>.</p>
+  </div>
+  <div class="controls">
+    <label><span>Input signal</span>
+      <select id="sig">
+        <option value="knock">6.5 kHz knock + 18.5 and 43.5 kHz disturbances</option>
+        <option value="square">2 kHz square wave</option>
+        <option value="step">Unit step at 100 µs</option>
+        <option value="chirp">Chirp 0.5 → 40 kHz</option>
+        <option value="noise">White noise</option>
+      </select>
+    </label>
+    <label><span>f<sub>c</sub> in kHz</span><input type="number" id="fc" min="1" max="100" step="0.5" value="12"></label>
+    <label><span>Q</span><input type="number" id="q" min="0.3" max="5" step="0.001" value="0.707"></label>
+    <button class="ghost" id="restart" type="button">Restart</button>
+  </div>
+</header>
+
+<main>
+  <div class="plots">
+    <div class="plot"><div class="hd"><h3>Input x[n] in the window</h3><span id="lab-win"></span></div><canvas id="cv-x" aria-label="Input signal over the whole window, with the part already filtered shaded"></canvas></div>
+    <div class="plot"><div class="hd"><h3>Input spectrum</h3><span>dB, whole window, Hann</span></div><canvas id="cv-X" aria-label="Amplitude spectrum of the input in dB"></canvas></div>
+    <div class="plot"><div class="hd"><h3>Output y[n] as it is computed</h3><span id="lab-n"></span></div><canvas id="cv-y" aria-label="Filter output up to the current step, input in grey"></canvas></div>
+    <div class="plot"><div class="hd"><h3>Output spectrum</h3><span id="lab-ny"></span></div><canvas id="cv-Y" aria-label="Amplitude spectrum of the output computed so far, input in grey and filter magnitude dashed"></canvas></div>
+    <div class="zoom">Time axis
+      <button type="button" id="z-follow" aria-pressed="true">follow the output</button>
+      <button type="button" id="z-all" aria-pressed="false">whole window</button>
+      <span>· sampling grid 1 MHz (dt = 1 µs), window N = 4096 samples</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="stage" aria-live="polite">
+      <div class="tag" id="st-tag"></div>
+      <h2 id="st-title"></h2>
+      <p id="st-text"></p>
+      <div class="eq" id="st-eq"></div>
+      <div class="steps" id="init-btns">
+        <button class="go" id="next" type="button">Next</button>
+      </div>
+      <div class="steps" id="run-btns" hidden>
+        <button class="go" id="s1" type="button">Next value y[n]</button>
+        <button id="s10" type="button">+10</button>
+        <button id="s100" type="button">+100</button>
+        <button id="s1000" type="button">+1000</button>
+        <button id="send" type="button">to the end</button>
+      </div>
+      <p class="lock" id="lock"></p>
+    </div>
+    <div class="mat">
+      <h3>What the struct holds</h3>
+      <div class="mrow">
+        <span>A =</span><div class="br c2" id="m-A"></div>
+        <span>B =</span><div class="br" id="m-B"></div>
+      </div>
+      <div class="mrow"><span>state (p, v) =</span><div class="br" id="m-s"></div><span id="m-n" class="chk"></span></div>
+      <div class="chk" id="m-chk"></div>
+    </div>
+  </div>
+</main>
+
+<section class="more">
+  <div><h3>Design: <code>design_biquad_section()</code></h3><p class="note">Runs once. Three RK4 integrations of the ODE over one step dt (100 substeps of 10 ns) from the starts (1, 0), (0, 1) with x = 0 and (0, 0) with x = 1. By linearity their end states are the columns of A and the vector B.</p></div>
+  <div><h3>Step: <code>biquad_section_step()</code></h3><p class="note">Runs every microsecond: two lines of a matrix-vector product in float, 6 multiplications. The new position is held apart until the velocity has used the old one.</p></div>
+  <div><h3>Reading the spectra</h3><p class="note">The output spectrum uses the samples computed so far (Hann window, zero-padded to N), the grey line the input over the same samples. The gap between them follows the dashed |H(f)|, the start-up transient included.</p></div>
+</section>
+</div>
+
+<script>
+{
+const N = 4096;
+const DT = 1e-6;
+const SUB = 100;
+const FMAX = 60000;
+const $ = id => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- numbers ---------- */
+const SUP = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+function fmt(x, d = 6) {
+  if (x === 0) return "0";
+  if (!isFinite(x)) return String(x);
+  const a = Math.abs(x);
+  if (a >= 1e-3 && a < 1e6) {
+    let s = x.toPrecision(d);
+    if (s.includes(".") && !s.includes("e")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+    return s.replace("-", "−");
+  }
+  const e = Math.floor(Math.log10(a));
+  const mant = (x / 10 ** e).toPrecision(Math.max(d - 2, 3)).replace(/0+$/, "").replace(/\.$/, "");
+  return mant.replace("-", "−") + "·10" + String(e).split("").map(c => SUP[c]).join("");
+}
+const par = x => (x < 0 ? "(" + fmt(x) + ")" : fmt(x));
+
+/* ---------- signals ---------- */
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const SIGNALS = {
+  knock: { f: "0.5 sin(2π·6.5k t) + 0.5 sin(2π·18.5k t) + 0.3 sin(2π·43.5k t)",
+           x: n => { const t = n * DT; return 0.5 * Math.sin(2 * Math.PI * 6500 * t) + 0.5 * Math.sin(2 * Math.PI * 18500 * t) + 0.3 * Math.sin(2 * Math.PI * 43500 * t); } },
+  square: { f: "0.8 · sign(sin(2π·2k t))", x: n => { const s = Math.sin(2 * Math.PI * 2000 * n * DT + 1e-9); return s >= 0 ? 0.8 : -0.8; } },
+  step: { f: "1 for t ≥ 100 µs, else 0", x: n => (n >= 100 ? 1 : 0) },
+  chirp: { f: "0.7 sin(2π (f₀ t + (f₁ − f₀) t² / 2T))", x: n => { const t = n * DT, T = N * DT; return 0.7 * Math.sin(2 * Math.PI * (500 * t + (40000 - 500) * t * t / (2 * T))); } },
+  noise: { f: "Gaussian, σ = 0.3 (fixed seed)", x: null }
+};
+function makeInput(name) {
+  const x = new Float64Array(N);
+  if (name === "noise") {
+    const r = mulberry(12345);
+    for (let n = 0; n < N; n += 2) {
+      const u = Math.max(r(), 1e-12), w = r();
+      const m = Math.sqrt(-2 * Math.log(u)) * 0.3;
+      x[n] = m * Math.cos(2 * Math.PI * w);
+      if (n + 1 < N) x[n + 1] = m * Math.sin(2 * Math.PI * w);
+    }
+  } else for (let n = 0; n < N; n++) x[n] = SIGNALS[name].x(n);
+  return x;
+}
+
+/* ---------- RK4 (as integrate_biquad_ode in the sketch) ---------- */
+function rk4Run(w0, Q, input, p, v, keepFirst) {
+  const h = DT / SUB;
+  const f = (p, v) => [v, w0 * w0 * (input - p) - w0 / Q * v];
+  let first = null;
+  for (let i = 0; i < SUB; i++) {
+    const k1 = f(p, v);
+    const k2 = f(p + 0.5 * h * k1[0], v + 0.5 * h * k1[1]);
+    const k3 = f(p + 0.5 * h * k2[0], v + 0.5 * h * k2[1]);
+    const k4 = f(p + h * k3[0], v + h * k3[1]);
+    p += h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+    v += h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+    if (i === 0 && keepFirst) first = { k1, k2, k3, k4, p, v };
+  }
+  return { p, v, first };
+}
+
+/* ---------- FFT ---------- */
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2;
+        const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+/* amplitude spectrum in dB of the first m samples (Hann, zero-padded to N) */
+function spectrum(x, m) {
+  const re = new Float64Array(N), im = new Float64Array(N);
+  let s = 0;
+  for (let n = 0; n < m; n++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * (n + 0.5) / m); re[n] = x[n] * w; s += w; }
+  fft(re, im);
+  const kmax = Math.ceil(FMAX * N * DT) + 1, out = new Float64Array(kmax);
+  for (let k = 0; k < kmax; k++) out[k] = 20 * Math.log10(Math.max(2 * Math.hypot(re[k], im[k]) / s, 1e-9));
+  return out;
+}
+
+/* ---------- state ---------- */
+const S = { sig: "knock", fc: 12000, Q: 0.707, stage: 0, n: 0, singles: 0, zoom: "follow" };
+let X, Xspec, Y, runs, A, B, p, v, last, anim = 0;
+
+function design() {
+  const w0 = 2 * Math.PI * S.fc;
+  runs = [rk4Run(w0, S.Q, 0, 1, 0, true), rk4Run(w0, S.Q, 0, 0, 1, true), rk4Run(w0, S.Q, 1, 0, 0, true)];
+  A = [[runs[0].p, runs[1].p], [runs[0].v, runs[1].v]];
+  B = [runs[2].p, runs[2].v];
+}
+const fr = Math.fround;
+function step() {
+  const x = fr(X[S.n]);
+  const a11 = fr(A[0][0]), a12 = fr(A[0][1]), a21 = fr(A[1][0]), a22 = fr(A[1][1]), b1 = fr(B[0]), b2 = fr(B[1]);
+  const pNew = fr(fr(fr(a11 * p) + fr(a12 * v)) + fr(b1 * x));
+  const vNew = fr(fr(fr(a21 * p) + fr(a22 * v)) + fr(b2 * x));
+  last = { n: S.n, x, p, v, pNew, vNew };
+  p = pNew; v = vNew;
+  Y[S.n] = p;
+  S.n++;
+}
+function reset() {
+  cancelAnimationFrame(anim); anim = 0;
+  X = makeInput(S.sig);
+  Xspec = spectrum(X, N);
+  Y = new Float64Array(N);
+  design();
+  p = 0; v = 0; S.n = 0; S.singles = 0; S.stage = 0; last = null;
+}
+function advanceTo(target) {
+  target = Math.min(N, target);
+  if (reduce) { while (S.n < target) step(); render(); return; }
+  const per = Math.max(1, Math.ceil((target - S.n) / 45));
+  const tick = () => {
+    for (let i = 0; i < per && S.n < target; i++) step();
+    render();
+    anim = S.n < target ? requestAnimationFrame(tick) : 0;
+  };
+  cancelAnimationFrame(anim);
+  tick();
+}
+
+/* ---------- stage panel ---------- */
+const STAGES = ["Parameters", "Test run 1", "Test run 2", "Test run 3", "Filter ready"];
+const RUNS = [
+  { start: "(p, v) = (1, 0), x = 0", gives: ["a₁₁", "a₂₁"], what: "first column of A" },
+  { start: "(p, v) = (0, 1), x = 0", gives: ["a₁₂", "a₂₂"], what: "second column of A" },
+  { start: "(p, v) = (0, 0), x = 1", gives: ["b₁", "b₂"], what: "the vector B" }
+];
+function panel() {
+  const w0 = 2 * Math.PI * S.fc;
+  const eq = [];
+  let tag, title, text;
+  $("init-btns").hidden = S.stage >= 5;
+  $("run-btns").hidden = S.stage < 5;
+  if (S.stage === 0) {
+    tag = "Initialisation · 1 of 5";
+    title = "Parameters of the section";
+    text = "The analog filter obeys y″ + (ω₀/Q) y′ + ω₀² y = ω₀² x. With p = y and v = y′ this is two first-order equations: the state (p, v). One step of the simulation is dt = 1 µs.";
+    eq.push(`<div>ω₀ = 2π f<sub>c</sub> = 2π · ${fmt(S.fc)} Hz = ${fmt(w0)} rad/s</div>`,
+      `<div>ω₀/Q = ${fmt(w0 / S.Q)} 1/s &nbsp;·&nbsp; ω₀² = ${fmt(w0 * w0)} 1/s²</div>`,
+      `<div>ω₀ dt = ${fmt(w0 * DT, 4)} &nbsp;(small: the state moves little per step)</div>`,
+      `<hr><div>p′ = v</div><div>v′ = ω₀² (x − p) − (ω₀/Q) v</div>`);
+    $("next").textContent = "Next: test run 1";
+  } else if (S.stage <= 3) {
+    const r = runs[S.stage - 1], R = RUNS[S.stage - 1], k = r.first;
+    const h = DT / SUB;
+    tag = `Initialisation · ${S.stage + 1} of 5`;
+    title = `Test run ${S.stage}: start ${R.start}`;
+    text = `RK4 integrates the state equations over one dt in ${SUB} substeps of h = ${fmt(h * 1e9)} ns. The first substep in numbers (k = (p′, v′)):`;
+    eq.push(`<div>k₁ = f(p, v) = (${fmt(k.k1[0])}, ${fmt(k.k1[1])})</div>`,
+      `<div>k₂ = f(p + h/2·k₁) = (${fmt(k.k2[0])}, ${fmt(k.k2[1])})</div>`,
+      `<div>k₃ = f(p + h/2·k₂) = (${fmt(k.k3[0])}, ${fmt(k.k3[1])})</div>`,
+      `<div>k₄ = f(p + h·k₃) = (${fmt(k.k4[0])}, ${fmt(k.k4[1])})</div>`,
+      `<div>(p, v) += h/6 · (k₁ + 2k₂ + 2k₃ + k₄)</div>`,
+      `<div class="num">after substep 1: (${fmt(k.p, 9)}, ${fmt(k.v, 7)})</div>`,
+      `<hr><div class="res">after ${SUB} substeps: ${R.gives[0]} = ${fmt(r.p, 7)}, &nbsp;${R.gives[1]} = ${fmt(r.v, 7)}</div>`,
+      `<div class="num">→ ${R.what}</div>`);
+    $("next").textContent = S.stage < 3 ? `Next: test run ${S.stage + 1}` : "Next: filter ready";
+  } else if (S.stage === 4) {
+    tag = "Initialisation · 5 of 5";
+    title = "A and B are known, the filter starts at rest";
+    text = "Every start state is a sum of the test starts, so one step is a matrix multiply. The coefficients are stored as float in the struct, the state is reset to (0, 0).";
+    eq.push(`<div>p<sub>n+1</sub> = a₁₁ p<sub>n</sub> + a₁₂ v<sub>n</sub> + b₁ x[n]</div>`,
+      `<div>v<sub>n+1</sub> = a₂₁ p<sub>n</sub> + a₂₂ v<sub>n</sub> + b₂ x[n]</div>`,
+      `<div>y[n] = p<sub>n+1</sub></div>`,
+      `<hr><div class="num">DC check: a₁₁ + b₁ = ${fmt(A[0][0] + B[0], 9)}, &nbsp;a₂₁ + b₂ = ${fmt(A[1][0] + B[1], 3)}</div>`,
+      `<div class="num">→ a constant input x = p is a fixed point: DC gain 1</div>`);
+    $("next").textContent = "Start filtering";
+  } else {
+    tag = S.n < N ? `Filtering · step ${S.n} of ${N}` : "Filtering · window complete";
+    const L = last;
+    if (!L) {
+      title = "Compute the first output value";
+      text = `Input: x(t) = ${SIGNALS[S.sig].f}. Press “Next value” to run one step of biquad_section_step().`;
+    } else {
+      title = `Step n = ${L.n}, t = ${fmt(L.n * DT * 1e6)} µs`;
+      text = `x[${L.n}] = ${fmt(L.x)} from x(t) = ${SIGNALS[S.sig].f}.`;
+      const a = A.map(r => r.map(c => fmt(Math.fround(c)))), b = B.map(c => fmt(Math.fround(c)));
+      eq.push(`<div>p<sub>n+1</sub> = a₁₁ p<sub>n</sub> + a₁₂ v<sub>n</sub> + b₁ x[n]</div>`,
+        `<div class="num">= ${a[0][0]} × ${par(L.p)} + ${a[0][1]} × ${par(L.v)}</div>`,
+        `<div class="num">&nbsp;&nbsp;+ ${b[0]} × ${par(L.x)}</div>`,
+        `<div class="res">= ${fmt(L.pNew, 7)}</div>`,
+        `<div>v<sub>n+1</sub> = a₂₁ p<sub>n</sub> + a₂₂ v<sub>n</sub> + b₂ x[n]</div>`,
+        `<div class="num">= ${a[1][0]} × ${par(L.p)} + ${a[1][1]} × ${par(L.v)}</div>`,
+        `<div class="num">&nbsp;&nbsp;+ ${b[1]} × ${par(L.x)}</div>`,
+        `<div class="res">= ${fmt(L.vNew, 7)}</div>`,
+        `<hr><div class="res">y[${L.n}] = p<sub>n+1</sub> = ${fmt(L.pNew, 7)}</div>`);
+    }
+    const unlocked = S.singles >= 3;
+    const done = S.n >= N;
+    $("s1").disabled = done;
+    for (const id of ["s10", "s100", "s1000", "send"]) $(id).disabled = !unlocked || done;
+    $("lock").textContent = done ? "The whole window is filtered. Restart or change the signal." :
+      unlocked ? "Jumps show the equations of the last step only." :
+      `Jumps unlock after ${3 - S.singles} more single step${3 - S.singles === 1 ? "" : "s"}.`;
+  }
+  if (S.stage < 5) $("lock").textContent = "";
+  $("st-tag").textContent = tag;
+  $("st-title").textContent = title;
+  $("st-text").textContent = text;
+  $("st-eq").innerHTML = eq.join("");
+
+  /* struct readout */
+  const known = [S.stage >= 1, S.stage >= 2, S.stage >= 3];
+  const cell = (ok, val, isNew) => `<span class="${isNew ? "new" : ""}">${ok ? fmt(val, 6) : "—"}</span>`;
+  $("m-A").innerHTML = cell(known[0], A[0][0], S.stage === 1) + cell(known[1], A[0][1], S.stage === 2) +
+                       cell(known[0], A[1][0], S.stage === 1) + cell(known[1], A[1][1], S.stage === 2);
+  $("m-B").innerHTML = cell(known[2], B[0], S.stage === 3) + cell(known[2], B[1], S.stage === 3);
+  $("m-s").innerHTML = `<span>${S.stage >= 4 ? fmt(p, 6) : "—"}</span><span>${S.stage >= 4 ? fmt(v, 6) : "—"}</span>`;
+  $("m-n").textContent = S.stage >= 5 ? `after ${S.n} step${S.n === 1 ? "" : "s"}` : "";
+  $("m-chk").textContent = S.stage >= 4 ? "coefficients: double while designing, float in the step (like the C code)" : "filled in by the three test runs";
+}
+
+/* ---------- plots ---------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function setup(cv) {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const c = cv.getContext("2d");
+  c.setTransform(d, 0, 0, d, 0, 0);
+  c.clearRect(0, 0, r.width, r.height);
+  return { c, w: r.width, h: r.height };
+}
+function frame(cv, x0, x1, y0, y1, xt, yt, xl) {
+  const g = setup(cv), M = { l: 44, r: 8, t: 8, b: 24 };
+  const W = g.w - M.l - M.r, H = g.h - M.t - M.b;
+  const X = u => M.l + (u - x0) / (x1 - x0) * W, Yf = u => M.t + (1 - (u - y0) / (y1 - y0)) * H;
+  const c = g.c;
+  c.font = "12px " + css("--f-body");
+  c.lineWidth = 1;
+  c.strokeStyle = css("--line"); c.fillStyle = css("--muted");
+  c.textAlign = "center"; c.textBaseline = "top";
+  for (const u of xt) { c.beginPath(); c.moveTo(X(u), M.t); c.lineTo(X(u), M.t + H); c.stroke(); c.fillText(xl(u), X(u), M.t + H + 5); }
+  c.textAlign = "right"; c.textBaseline = "middle";
+  for (const u of yt) { c.beginPath(); c.moveTo(M.l, Yf(u)); c.lineTo(M.l + W, Yf(u)); c.stroke(); c.fillText(String(u).replace("-", "−"), M.l - 6, Yf(u)); }
+  return { c, X, Y: Yf, M, W, H };
+}
+function ticks(a, b, n) {
+  const span = b - a, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const st = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const out = [];
+  for (let u = Math.ceil(a / st) * st; u <= b + 1e-9; u += st) out.push(+u.toFixed(10));
+  return out;
+}
+function yRange(arr, m) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < m; i++) { lo = Math.min(lo, arr[i]); hi = Math.max(hi, arr[i]); }
+  const pad = Math.max(0.1, (hi - lo) * 0.1);
+  return [lo - pad, hi + pad];
+}
+function line(P, arr, i0, i1, col, w, dash) {
+  const c = P.c;
+  c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash || []);
+  c.beginPath();
+  const stepN = Math.max(1, Math.floor((i1 - i0) / (P.W * 2)));
+  for (let i = i0; i < i1; i += stepN) { const x = P.X(i), y = P.Y(arr[i]); i === i0 ? c.moveTo(x, y) : c.lineTo(x, y); }
+  c.stroke(); c.setLineDash([]);
+}
+function view() {
+  if (S.zoom === "all") return [0, N];
+  return [0, Math.min(N, Math.max(40, Math.ceil(S.n * 1.25)))];
+}
+const usLabel = u => String(u);
+function drawTime() {
+  const [lo, hi] = yRange(X, N);
+  const ink = css("--ink"), acc = css("--accent"), ghost = css("--ghost"), teal = css("--teal");
+  /* input over the whole window, filtered part shaded */
+  let P = frame($("cv-x"), 0, N, lo, hi, ticks(0, N, 5), ticks(lo, hi, 4), usLabel);
+  P.c.fillStyle = css("--accent") + "22";
+  P.c.fillRect(P.X(0), P.M.t, P.X(S.n) - P.X(0), P.H);
+  line(P, X, 0, N, teal, 1.4);
+  if (S.stage >= 5 && S.n < N) { P.c.strokeStyle = acc; P.c.lineWidth = 2; P.c.beginPath(); P.c.moveTo(P.X(S.n), P.M.t); P.c.lineTo(P.X(S.n), P.M.t + P.H); P.c.stroke(); }
+  P.c.fillStyle = css("--muted"); P.c.textAlign = "right"; P.c.textBaseline = "bottom";
+  P.c.fillText("t in µs", P.M.l + P.W, P.M.t + P.H - 2);
+  $("lab-win").textContent = `0 … ${N} µs`;
+
+  /* output, zoomed */
+  const [v0, v1] = view();
+  const yr = yRange(X, N);
+  P = frame($("cv-y"), v0, v1, yr[0], yr[1], ticks(v0, v1, 5), ticks(yr[0], yr[1], 4), usLabel);
+  const vi1 = Math.min(N, Math.ceil(v1));
+  line(P, X, v0, vi1, ghost, 1.2);
+  if (S.n > 0) line(P, Y, 0, Math.min(S.n, vi1), acc, 2);
+  const c = P.c;
+  if (v1 - v0 <= 160) {
+    c.fillStyle = ghost;
+    for (let i = v0; i < vi1; i++) { c.beginPath(); c.arc(P.X(i), P.Y(X[i]), 2, 0, 7); c.fill(); }
+    c.fillStyle = acc;
+    for (let i = 0; i < Math.min(S.n, vi1); i++) { c.beginPath(); c.arc(P.X(i), P.Y(Y[i]), 2.6, 0, 7); c.fill(); }
+  }
+  if (S.n > 0) {
+    const i = S.n - 1;
+    c.strokeStyle = ink; c.lineWidth = 2; c.beginPath(); c.arc(P.X(i), P.Y(Y[i]), 5, 0, 7); c.stroke();
+  }
+  c.font = "12px " + css("--f-body"); c.textBaseline = "top"; c.textAlign = "left";
+  c.fillStyle = ghost; c.fillText("x[n]", P.M.l + 6, P.M.t + 4);
+  c.fillStyle = acc; c.fillText("y[n]", P.M.l + 40, P.M.t + 4);
+  $("lab-n").textContent = S.stage >= 5 ? `${S.n} of ${N} values` : "not started";
+}
+function drawSpec() {
+  const kmax = Xspec.length, fk = k => k / (N * DT);
+  const yl = [-90, 5], ft = ticks(0, FMAX, 6), yt = [-80, -60, -40, -20, 0];
+  const kl = u => (u === FMAX ? "kHz" : String(u / 1000));
+  const acc = css("--accent"), ghost = css("--ghost"), teal = css("--teal"), muted = css("--muted"), ink = css("--ink");
+  const draw = (P, arr, col, w, dash) => {
+    const c = P.c; c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash || []); c.beginPath();
+    for (let k = 0; k < kmax; k++) { const y = P.Y(Math.max(yl[0], Math.min(yl[1], arr[k]))); k ? c.lineTo(P.X(fk(k)), y) : c.moveTo(P.X(0), y); }
+    c.stroke(); c.setLineDash([]);
+  };
+  const fcLine = P => {
+    const c = P.c; c.strokeStyle = muted; c.lineWidth = 1; c.setLineDash([2, 3]);
+    c.beginPath(); c.moveTo(P.X(S.fc), P.M.t); c.lineTo(P.X(S.fc), P.M.t + P.H); c.stroke(); c.setLineDash([]);
+    c.fillStyle = muted; c.textAlign = "left"; c.textBaseline = "top"; c.fillText("fc", P.X(S.fc) + 4, P.M.t + 2);
+  };
+  let P = frame($("cv-X"), 0, FMAX, yl[0], yl[1], ft, yt, kl);
+  fcLine(P);
+  draw(P, Xspec, teal, 1.5);
+
+  P = frame($("cv-Y"), 0, FMAX, yl[0], yl[1], ft, yt, kl);
+  fcLine(P);
+  const w0 = 2 * Math.PI * S.fc, H = new Float64Array(kmax);
+  for (let k = 0; k < kmax; k++) { const w = 2 * Math.PI * fk(k); H[k] = -10 * Math.log10(((w0 * w0 - w * w) ** 2 + (w * w0 / S.Q) ** 2) / (w0 ** 4)); }
+  draw(P, H, ink, 1.2, [6, 4]);
+  const c = P.c;
+  c.textAlign = "right"; c.textBaseline = "bottom"; c.fillStyle = ink;
+  c.fillText("|H(f)|", P.X(FMAX) - 4, P.Y(Math.max(yl[0] + 6, H[kmax - 1])) - 4);
+  if (S.stage >= 5 && S.n >= 256) {
+    draw(P, spectrum(X, S.n), ghost, 1.2);
+    draw(P, spectrum(Y, S.n), acc, 1.8);
+    $("lab-ny").textContent = `dB, first ${S.n} values, Δf ≈ ${fmt(1 / (S.n * DT) / 1000, 2)} kHz`;
+  } else {
+    c.fillStyle = muted; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "13px " + css("--f-body");
+    c.fillText(S.stage >= 5 ? `needs 256 values for a useful resolution (now ${S.n})` : "appears once filtering runs", P.M.l + P.W / 2, P.M.t + P.H * 0.8);
+    $("lab-ny").textContent = "";
+  }
+}
+function render() { panel(); drawTime(); drawSpec(); }
+
+/* ---------- events ---------- */
+function readInputs() {
+  S.sig = $("sig").value;
+  const fc = parseFloat($("fc").value), q = parseFloat($("q").value);
+  S.fc = isFinite(fc) && fc > 0 ? fc * 1000 : 12000;
+  S.Q = isFinite(q) && q > 0.05 ? q : 0.707;
+}
+function restart() { readInputs(); reset(); render(); }
+$("restart").addEventListener("click", restart);
+for (const id of ["sig", "fc", "q"]) $(id).addEventListener("change", restart);
+$("next").addEventListener("click", () => { S.stage++; render(); });
+$("s1").addEventListener("click", () => { if (anim) return; step(); S.singles++; render(); });
+for (const [id, k] of [["s10", 10], ["s100", 100], ["s1000", 1000], ["send", N]])
+  $(id).addEventListener("click", () => { if (!anim) advanceTo(S.n + k); });
+for (const [id, z] of [["z-follow", "follow"], ["z-all", "all"]])
+  $(id).addEventListener("click", () => { S.zoom = z; $("z-follow").setAttribute("aria-pressed", z === "follow"); $("z-all").setAttribute("aria-pressed", z === "all"); render(); });
+const ro = new ResizeObserver(() => { drawTime(); drawSpec(); });
+for (const id of ["cv-x", "cv-X", "cv-y", "cv-Y"]) ro.observe($(id));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* keep the place across a reload of a new version */
+function boot(d) {
+  d = d || {};
+  if (d.sig) { $("sig").value = d.sig; $("fc").value = d.fc / 1000; $("q").value = d.Q; S.zoom = d.zoom || "follow"; }
+  readInputs(); reset();
+  S.stage = Math.min(d.stage | 0, 5);
+  while (S.n < (d.n | 0)) step();
+  S.singles = d.singles | 0;
+  $("z-follow").setAttribute("aria-pressed", S.zoom === "follow"); $("z-all").setAttribute("aria-pressed", S.zoom === "all");
+  render();
+}
+window.claude?.hot?.snapshot?.(() => ({ sig: S.sig, fc: S.fc, Q: S.Q, stage: S.stage, n: S.n, singles: S.singles, zoom: S.zoom }));
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>

@@ -326,7 +326,57 @@ s.notes_text(
     "Sanity check in class: a11 + b1 = 1 and a21 + b2 = 0, i.e. a constant input x = y is "
     "a fixed point (DC gain 1).")
 
-# ---------------------------------------------------------------- 9 RK4
+# ---------------------------------------------------------------- 9 RK4 method
+s = deck.add_slide()
+header(s, "Runge-Kutta 4: test the slope before you step", step=5)
+s.picture(os.path.join(IMG, "rk4.png"), 0.45, 1.6, w=6.1,
+          name="RK4 slopes", descr="One RK4 step for y' = y with h = 1: four slopes, "
+          "RK4 lands at 2.7083, exact 2.7183, Euler 2.000")
+s.text(6.9, 1.6, 5.85, 0.45, {"runs": [{"text": "One substep of length h for y′ = f(t, y)",
+                                        "bold": True}]}, size=18, color=RED)
+rk_rows = [([m("k"), sub("1"), m(" = f(t, y)")], "slope at the start (Euler stops here)"),
+           ([m("k"), sub("2"), m(" = f(t + h/2, y + h/2 · k"), sub("1"), m(")")],
+            "half a step with k₁, slope in the middle"),
+           ([m("k"), sub("3"), m(" = f(t + h/2, y + h/2 · k"), sub("2"), m(")")],
+            "middle again, reached with the better k₂"),
+           ([m("k"), sub("4"), m(" = f(t + h, y + h · k"), sub("3"), m(")")],
+            "full step with k₃, slope at the end")]
+paras = []
+for runs, why in rk_rows:
+    paras.append({"runs": runs, "space_after": 0})
+    paras.append({"runs": [{"text": why, "italic": True, "color": GREY, "size": 13}],
+                  "space_after": 5})
+s.text(6.9, 2.05, 5.85, 2.75, paras, size=18, color=INK)
+s.box(6.9, 4.8, 5.85, 0.72, fill=MIST, geom="roundRect", radius=8000, name="RK4 update",
+      paras=[{"runs": [m("y"), sub("new"), m(" = y + h/6 · (k"), sub("1"), m(" + 2k"), sub("2"),
+                       m(" + 2k"), sub("3"), m(" + k"), sub("4"), m(")")], "align": "c"}],
+      size=20, color=INK)
+s.text(6.9, 5.65, 5.85, 0.35, {"runs": [{"text": "Error of a11 after 1 µs, ω₀h = 0.075 / substeps",
+                                         "bold": True}]}, size=13, color=INK)
+err_rows = [("substeps", "Euler", "RK4"), ("1", "2.7 · 10⁻³", "2.5 · 10⁻¹⁰"),
+            ("10", "2.6 · 10⁻⁴", "1.3 · 10⁻¹³"), ("100", "2.5 · 10⁻⁵", "2 · 10⁻¹⁶")]
+for r, (a, b, c) in enumerate(err_rows):
+    y = 6.02 + r * 0.33
+    fill = INK if r == 0 else (MIST if r % 2 else WHITE)
+    col = WHITE if r == 0 else INK
+    for k, (txt, x, w) in enumerate(((a, 6.9, 1.45), (b, 8.35, 2.2), (c, 10.55, 2.2))):
+        s.box(x, y, w, 0.33, fill=fill,
+              paras=[{"runs": [{"text": txt, "bold": r == 0 or (r == 3 and k == 2)}],
+                      "align": "l" if k == 0 else "r"}],
+              size=14, color=col, inset=(0.12, 0, 0.12, 0), name=f"RK4 table r{r}c{k}")
+s.notes_text(
+    "Euler takes the slope at the start and walks straight on; on a curved solution it falls "
+    "behind (here 2.000 instead of e = 2.718). RK4 probes the slope three more times inside the "
+    "step, each probe reached with the previous slope, and averages them with weights 1-2-2-1 "
+    "(Simpson's rule). For y' = y, h = 1 it lands at 2.7083.\n"
+    "Order: the error of Euler shrinks like h, the error of RK4 like h^4. Table: 10x more substeps "
+    "-> Euler 10x better, RK4 10^4x better until double precision (1e-16) is reached. "
+    "That is why 100 RK4 substeps of 10 ns give A and B to all printed digits "
+    "(reference: matrix exponential expm(M dt)).\n"
+    "For the filter y is the vector (p, v) and f returns (v, w0^2 (x - p) - w0/Q v); "
+    "every k then has a p and a v component: k1p, k1v, ... on the next slide.")
+
+# ---------------------------------------------------------------- 10 RK4 code
 s = deck.add_slide()
 header(s, "Each test run: integrate the ODE with RK4", step=5)
 s.code(0.6, 1.65, 12.1, 4.45, function_source("static void integrate_biquad_ode")

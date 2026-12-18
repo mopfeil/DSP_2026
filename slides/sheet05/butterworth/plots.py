@@ -61,3 +61,42 @@ ax.grid(True, color="#E3E7EA", lw=0.6); ax.legend(loc="lower right", frameon=Fal
 for s in ("top", "right"): ax.spines[s].set_visible(False)
 fig.tight_layout(); fig.savefig(f"{out}/step.png"); plt.close(fig)
 print("overshoot", (max(yex)-1)*100, "euler", (max(yeu)-1)*100)
+
+# 3) one RK4 step for y' = y, y(0) = 1, h = 1: the four slopes
+h = 1.0
+k1 = 1.0
+k2 = 1.0 + h / 2 * k1
+k3 = 1.0 + h / 2 * k2
+k4 = 1.0 + h * k3
+y_rk4 = 1.0 + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+y_euler = 1.0 + h * k1
+fig, ax = plt.subplots(figsize=(6.4, 4.6), dpi=200)
+tt = np.linspace(0, 1.08, 200)
+ax.plot(tt, np.exp(tt), color=INK, lw=2.2, label="exact  y = eᵗ")
+def slope(t0, y0, k, col, lab, length=0.28):
+    d = length / math.sqrt(1 + k * k)
+    ax.plot([t0 - d, t0 + d], [y0 - k * d, y0 + k * d], color=col, lw=3, solid_capstyle="round")
+    ax.plot(t0, y0, "o", color=col, ms=7)
+    ax.text(t0 + d + 0.02, y0 + k * d, lab, color=col, fontsize=13, fontweight="bold",
+            va="center")
+slope(0.0, 1.0, k1, RED, "k1 = 1")
+slope(0.5, 1.0 + 0.5 * k1, k2, "#E07A00", "k2 = 1.5")
+slope(0.5, 1.0 + 0.5 * k2, k3, STEEL, "k3 = 1.75")
+slope(1.0, 1.0 + k3, k4, "#7B3FA0", "k4 = 2.75")
+ax.plot([0, 1], [1, y_euler], color=GREY, lw=1.6, ls="--")
+ax.plot(1, y_euler, "s", color=GREY, ms=8)
+ax.text(1.03, y_euler, f"Euler {y_euler:.3f}", color=GREY, fontsize=12, va="center")
+ax.plot(1, y_rk4, "D", color=RED, ms=9)
+ax.text(1.05, y_rk4 - 0.08, f"RK4 {y_rk4:.4f}\nexact {math.e:.4f}", color=RED, fontsize=12,
+        va="top", ha="left")
+# where k2, k3, k4 are evaluated: half step with k1, half step with k2, full step with k3
+ax.plot([0, 0.5], [1, 1 + 0.5 * k2], color=STEEL, lw=1.2, ls=":")
+ax.plot([0, 1], [1, 1 + k3], color="#7B3FA0", lw=1.2, ls=":")
+ax.set_xlim(-0.12, 1.45); ax.set_ylim(0.7, 3.2)
+ax.set_xticks([0, 0.5, 1]); ax.set_xticklabels(["t₀", "t₀ + h/2", "t₀ + h"])
+ax.set_ylabel("y")
+ax.grid(True, color="#E3E7EA", lw=0.6)
+ax.legend(loc="upper left", frameon=False)
+for s in ("top", "right"): ax.spines[s].set_visible(False)
+fig.tight_layout(); fig.savefig(f"{out}/rk4.png"); plt.close(fig)
+print("rk4", y_rk4, "euler", y_euler)
