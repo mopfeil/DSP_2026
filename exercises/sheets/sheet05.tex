@@ -78,6 +78,25 @@ between: the chip itself is a sampled system with zero-order hold.
     ($2f_H/k\le f_s\le 2f_L/(k-1)$, $k=1,2,\dots$)? Show that the Uno at
     \SI{5}{kHz} could legally capture this band. Where does the band appear,
     and is it spectrally inverted?
+  \item Tooth frequency of the 60-2 wheel (lecture example). One tooth
+    position covers $\Delta\varphi=6^\circ$.
+    \begin{enumerate}[label=(\roman*),itemsep=1pt]
+      \item Show that the tooth frequency in Hz equals the engine speed $n$
+        in rpm. Give $f_\text{tooth}$ and the tooth period at idle
+        (\SI{600}{rpm}), at \SI{3000}{rpm} and at \SI{6000}{rpm}.
+      \item The nearly sinusoidal voltage of an inductive crank sensor is
+        sampled with $f_s=\SI{10}{kHz}$. A program takes the strongest
+        spectral peak $f_\text{peak}$ and reports $n=f_\text{peak}/\text{Hz}$
+        in rpm. What does it report at 600, 3000, 6000, 9000 and
+        \SI{10000}{rpm}? Sketch the reported speed while the engine runs up
+        from 0 to \SI{10000}{rpm}.
+      \item Which $f_s$ is needed up to \SI{7000}{rpm}, if only the
+        fundamental counts? Why does the Hall signal of our wheel (HIGH for
+        $3^\circ$ of every $6^\circ$) need a much higher rate? Real ECUs time-stamp
+        the tooth edges with a capture timer instead (Sheet~1). Why does that
+        method not suffer from this aliasing, and what limits its accuracy
+        at \SI{7000}{rpm} with a \SI{1}{\micro s} timer?
+    \end{enumerate}
 \end{tasks}
 \end{exercise}
 
@@ -171,6 +190,54 @@ Condition: the analog band-pass must suppress the valve
 (\SI{8}{kHz}$\to$\SI{2}{kHz}) and mode 2 (\SI{10.5}{kHz}$\to$\SI{0.5}{kHz}),
 which fold into the same \SIrange{0}{2.5}{kHz} range. Band-pass sampling
 replaces a high $f_s$ by a demanding analog filter.
+
+e) (i) \emph{Tooth frequency.} The wheel has 60 tooth positions per
+revolution (the two missing teeth still occupy their \SI{6}{\degree} each).
+At $n$ revolutions per minute it passes $60n$ positions per minute, i.e.
+\[
+f_\text{tooth}=\frac{60\cdot n}{\SI{60}{s}}=n\ \text{Hz}\quad(n\text{ in rpm}),
+\qquad T_\text{tooth}=\frac{1}{f_\text{tooth}} .
+\]
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}\toprule
+$n$ [rpm] & 600 & 3000 & 6000\\\midrule
+$f_\text{tooth}$ & \SI{600}{Hz} & \SI{3}{kHz} & \SI{6}{kHz}\\
+$T_\text{tooth}$ & \SI{1.667}{ms} & \SI{333}{\micro s} & \SI{167}{\micro s}\\\bottomrule
+\end{tabular}
+\end{center}
+(ii) \emph{Alias of the tooth frequency.} With $f_s=\SI{10}{kHz}$ the Nyquist
+frequency is \SI{5}{kHz}. Apply the rule of a) step by step:
+\begin{itemize}
+  \item \SI{600}{rpm}: \SI{600}{Hz} $<$ \SI{5}{kHz}, $k=0$, reported
+    \SI{600}{rpm} (correct).
+  \item \SI{3000}{rpm}: \SI{3}{kHz}, $k=0$, reported \SI{3000}{rpm} (correct).
+  \item \SI{6000}{rpm}: $6/10=0.6$, $k=1$, $f_a=|6-10|=\SI{4}{kHz}$, reported
+    \SI{4000}{rpm}.
+  \item \SI{9000}{rpm}: $k=1$, $f_a=|9-10|=\SI{1}{kHz}$, reported
+    \SI{1000}{rpm}.
+  \item \SI{10000}{rpm}: $k=1$, $f_a=0$. Every sample sees the same tooth phase;
+    the samples are constant and the program sees a standing engine.
+\end{itemize}
+The reported speed follows the folding diagram: it rises with the true speed up
+to \SI{5000}{rpm}, then \emph{falls} back to 0 at \SI{10000}{rpm} while the
+engine still accelerates. Speeds $n$ and $\SI{10000}{rpm}-n$ cannot be told apart
+(6000 looks like 4000, 9000 like 1000).
+
+(iii) \emph{Required rate.} Fundamental only: $f_s>2\cdot\SI{7}{kHz}=\SI{14}{kHz}$,
+plus margin for a real AA filter (5.1\,c). The Hall signal is a square wave
+with duty cycle $\tfrac12$; it contains the odd harmonics $3f_\text{tooth}$,
+$5f_\text{tooth},\dots$ (\SI{21}{kHz}, \SI{35}{kHz}, \dots\ at \SI{7000}{rpm})
+whose amplitudes fall only as $1/m$. They fold back into the band as well, so
+the sharp edges would need a far higher rate.
+
+\emph{Edge time-stamping.} The capture timer is not a periodic sampler of the
+waveform. Every edge triggers one measurement, so no tooth is skipped however
+fast the wheel turns, and the measured quantity is the period $T_k$ itself.
+Aliasing needs samples that are taken \emph{without} regard to the signal; here
+the signal decides when to sample. The limit is the timer resolution: at
+\SI{7000}{rpm} $T_k=\SI{142.9}{\micro s}$, and a \SI{1}{\micro s} timer
+quantises it to $\pm\SI{1}{\micro s}$, i.e.\ $\pm0.7\,\%$ per tooth
+(about $\pm\SI{49}{rpm}$). Averaging over several teeth reduces this error.
 \end{solution}
 
 %-------------------------------------------------------------------------
@@ -557,7 +624,8 @@ cheap and exactly reproducible.
 \end{solution}
 
 \begin{deliverables}
-5.1: alias table, folding diagram, AA and band-pass sampling calculation.
+5.1: alias table, folding diagram, AA and band-pass sampling calculation,
+tooth-frequency aliases with the sketch of the reported speed.
 5.2: completed sketches, Serial Monitor output (predictions and spectral
 peaks after at least five blocks) of the Uno (two rates) and the ESP32 (two
 rates) with comparison to 5.1, answers to c) and d). 5.3: completed programs,
