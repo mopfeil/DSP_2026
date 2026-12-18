@@ -17,6 +17,7 @@ from pptxlite import Deck  # noqa: E402
 SKETCH = os.path.join(HERE, "../../../code/solutions/wokwi/sheet05_antialias/sketch.ino")
 IMG = os.path.join(HERE, "img")
 OUT = os.path.join(HERE, "Butterworth_2nd_order_in_C.pptx")
+STEPPER_URL = "https://claude.ai/artifact/FyDZPty2gyCnWTJj8e9wYK"  # Filter_Stepper.html
 
 INK = "1B1F24"
 DARK = "1B1F24"
@@ -332,6 +333,13 @@ header(s, "Runge-Kutta 4: test the slope before you step", step=5)
 s.picture(os.path.join(IMG, "rk4.png"), 0.45, 1.6, w=6.1,
           name="RK4 slopes", descr="One RK4 step for y' = y with h = 1: four slopes, "
           "RK4 lands at 2.7083, exact 2.7183, Euler 2.000")
+stepper = s.link(STEPPER_URL)
+s.box(0.6, 6.3, 5.8, 0.62, fill=MIST, geom="roundRect", radius=30000, name="Stepper link",
+      paras=[{"runs": [{"text": "Try it: ", "bold": True},
+                       {"text": "Butterworth filter stepper", "link_rid": stepper, "color": RED,
+                        "bold": True},
+                       " · design, then step by step"]}],
+      anchor="m", inset=(0.25, 0.05, 0.2, 0.05), size=14, color=INK)
 s.text(6.9, 1.6, 5.85, 0.45, {"runs": [{"text": "One substep of length h for y′ = f(t, y)",
                                         "bold": True}]}, size=18, color=RED)
 rk_rows = [([m("k"), sub("1"), m(" = f(t, y)")], "slope at the start (Euler stops here)"),

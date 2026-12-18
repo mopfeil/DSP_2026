@@ -37,7 +37,7 @@ GRP = ('<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpS
 
 
 def run_xml(r, base):
-    """r: str or dict(text, size, bold, italic, color, font, sub, sup)."""
+    """r: str or dict(text, size, bold, italic, color, font, sub, sup, link_rid)."""
     if isinstance(r, str):
         r = {"text": r}
     o = dict(base)
@@ -51,11 +51,15 @@ def run_xml(r, base):
         attrs += ' baseline="-25000"'
     if o.get("sup"):
         attrs += ' baseline="30000"'
+    if o.get("link_rid"):
+        attrs += ' u="sng"'
     attrs += ' dirty="0"'
     inner = f'<a:solidFill><a:srgbClr val="{o.get("color", "1B1F24")}"/></a:solidFill>'
     font = o.get("font")
     if font:
         inner += f'<a:latin typeface="{font}"/><a:cs typeface="{font}"/>'
+    if o.get("link_rid"):
+        inner += f'<a:hlinkClick r:id="{o["link_rid"]}"/>'
     return f'<a:r><a:rPr {attrs}>{inner}</a:rPr><a:t>{escape(o["text"])}</a:t></a:r>'
 
 
@@ -91,6 +95,7 @@ class Slide:
         self.bg = bg
         self.shapes = []
         self.images = []          # (rId, media name)
+        self.links = []           # (rId, url)
         self.notes = None
         self.next_id = 2
 
@@ -193,6 +198,12 @@ class Slide:
         base = {"size": size, "font": self.deck.code_font, "color": "D8DEE4"}
         self._sp(name, x, y, w, h, geom="roundRect", fill="161B22", radius=2500,
                  body=self._body(paras, base, "t", (0.2, 0.15, 0.2, 0.1)))
+
+    def link(self, url):
+        """rId of an external hyperlink; put it in a run as link_rid."""
+        rid = f"rIdL{len(self.links) + 1}"
+        self.links.append((rid, url))
+        return rid
 
     def notes_text(self, text):
         self.notes = text
@@ -313,7 +324,8 @@ class Deck:
         def rels(items):
             return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                     f'<Relationships xmlns="{PKG_REL}">'
-                    + "".join(f'<Relationship Id="{i}" Type="{t}" Target="{g}"/>' for i, t, g in items)
+                    + "".join(f'<Relationship Id="{it[0]}" Type="{it[1]}" Target="{escape(it[2])}"'
+                              + (' TargetMode="External"' if len(it) > 3 else "") + "/>" for it in items)
                     + "</Relationships>")
 
         z.writestr("_rels/.rels", rels([
@@ -399,6 +411,7 @@ class Deck:
             z.writestr(f"ppt/slides/slide{i}.xml", s.xml())
             items = [("rId1", f"{REL}/slideLayout", "../slideLayouts/slideLayout1.xml")]
             items += [(rid, f"{REL}/image", f"../media/{m}") for rid, m in s.images]
+            items += [(rid, f"{REL}/hyperlink", url, "External") for rid, url in s.links]
             items.append((f"rId{len(s.images) + 2}", f"{REL}/notesSlide", f"../notesSlides/notesSlide{i}.xml"))
             z.writestr(f"ppt/slides/_rels/slide{i}.xml.rels", rels(items))
             note_paras = "".join(
